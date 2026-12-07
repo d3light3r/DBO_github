@@ -34,16 +34,7 @@ export type Branch = {
 export type Company = { id: string; organization_id: string; name: string };
 export type Department = { id: string; organization_id: string; company_id: string | null; name: string; approver_id: string | null };
 /** Салбар (байгууллагын нэгж). is_station = ШТС */
-export type Unit = {
-  id: string;
-  organization_id: string;
-  department_id: string;
-  name: string;
-  is_station: boolean;
-  is_active: boolean;
-  aanb_code?: string | null; // ААНБ-ийн station_code
-  is_depot?: boolean; // Агуулах: зөвхөн савны хэмжилт
-};
+export type Unit = { id: string; organization_id: string; department_id: string; name: string; is_station: boolean; is_active: boolean };
 
 export type Schedule = {
   id: string;
@@ -135,7 +126,6 @@ export type Tank = {
   name: string;
   capacity_liters: number | null;
   is_active: boolean;
-  tank_no?: string | null; // ААНБ-д илгээх савны дугаар (хоосон бол нэрээс)
 };
 
 export type Nozzle = { id: string; organization_id: string; branch_id: string; tank_id: string; name: string; is_active: boolean };

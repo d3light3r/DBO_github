@@ -3,13 +3,13 @@ import { requireStationPage } from "@/lib/station-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { FuelType, Nozzle, Tank } from "@/lib/types";
 import Link from "next/link";
-import { saveNozzle, saveStationAanb, saveTank } from "../../actions";
+import { saveNozzle, saveTank } from "../../actions";
 
 const row = "grid items-center gap-2 border-b border-gray-100 py-2 last:border-0";
 
 export default async function StationSettingsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { emp, isAdmin, station } = await requireStationPage(id);
+  const { emp, isAdmin } = await requireStationPage(id);
   if (!isAdmin) notFound();
   const db = createAdminClient();
   const org = emp.organization_id;
@@ -42,39 +42,6 @@ export default async function StationSettingsPage({ params }: { params: Promise<
         <p className="text-xs text-gray-500">
           Ажилтныг <Link href="/app/employees" className="text-brand underline">Цаг бүртгэл апп → Ажилтан</Link> хэсгээс засаж «Салбар»-т энэ ШТС-ийг сонгоно.
           📍 Координат нь ажилтан «Ирлээ» дарах цэг.
-        </p>
-      </section>
-
-      {/* ---- ААНБ (савны хэмжилт илгээх) ---- */}
-      <section className="card space-y-2">
-        <h2 className="font-semibold">📤 ААНБ · савны хэмжилт</h2>
-        <form action={saveStationAanb} className="space-y-2 text-sm">
-          <input type="hidden" name="station_id" value={id} />
-          <div className="grid gap-2 md:grid-cols-[1fr_auto]">
-            <label className="block">
-              <span className="text-xs text-gray-500">station_code (ААНБ-аас олгосон)</span>
-              <input name="aanb_code" defaultValue={station.aanb_code ?? ""} className="input" placeholder="Жишээ: ST0001" />
-            </label>
-            <label className="flex items-center gap-2 self-end pb-2">
-              <input type="checkbox" name="is_depot" defaultChecked={!!station.is_depot} className="accent-brand" />
-              Агуулах (зөвхөн хэмжилт, борлуулалтгүй)
-            </label>
-          </div>
-          {tanks.length > 0 && (
-            <div className="space-y-1">
-              <span className="text-xs text-gray-500">Савны дугаар (ААНБ-д бүртгэлтэй tank_no). Хоосон бол нэрнээс тоо авна.</span>
-              {tanks.map((t) => (
-                <label key={t.id} className="grid grid-cols-[1fr_8rem] items-center gap-2">
-                  <span>{t.name} <span className="text-xs text-gray-400">· {fuelName(t.fuel_type_id)}</span></span>
-                  <input name={`tank_no_${t.id}`} defaultValue={t.tank_no ?? ""} className="input py-1 text-right" placeholder={t.name.match(/\d+/)?.[0] ?? ""} />
-                </label>
-              ))}
-            </div>
-          )}
-          <button className="btn-primary px-3 py-1 text-xs">Хадгалах</button>
-        </form>
-        <p className="text-xs text-gray-500">
-          API тохиргоо, төлбөрийн мөрүүд: <Link href="/station/aanb" className="text-brand underline">ААНБ илгээлт</Link>. Түгээгч = энэ ШТС-ийн ажилтнууд.
         </p>
       </section>
 

@@ -31,7 +31,7 @@ export default async function StationHome() {
   const names = new Map((staff ?? []).map((e) => [e.id, e.full_name as string]));
 
   return (
-    <AppShell me={emp} app="station" title="⛽ ШТС апп" items={[{ href: "/station", label: "Станцууд", icon: "fuel", exact: true }, ...(isAdmin ? [{ href: "/station/aanb", label: "ААНБ илгээлт", icon: "send" as const }] : [])]}>
+    <AppShell me={emp} app="station" title="⛽ ШТС апп" items={[{ href: "/station", label: "Станцууд", icon: "fuel", exact: true }]}>
       <section className="card">
         <h2 className="font-semibold">Станцууд ({stations.length})</h2>
         <p className="text-xs text-gray-500">Станц бүрийн харьяалал, ажилтан, ээлжийн төлөв. Станц дээр дарж ээлж, тайлан, тохиргоо руу орно.</p>
