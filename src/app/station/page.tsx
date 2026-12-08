@@ -4,8 +4,7 @@ import { stationContext } from "@/lib/station-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fmtMoney, round2 } from "@/lib/station-calc";
 import { fmtDateTime, todayUB } from "@/lib/time";
-import type { FuelType, StationShift } from "@/lib/types";
-import { saveFuelType } from "./actions";
+import type { StationShift } from "@/lib/types";
 import { AppShell } from "@/components/app-shell";
 
 export default async function StationHome() {
@@ -22,11 +21,10 @@ export default async function StationHome() {
   const db = createAdminClient();
   const ids = stations.map((x) => x.id);
   const today = todayUB();
-  const [{ data: staff }, { data: openSh }, { data: todaySh }, { data: fuels }] = await Promise.all([
+  const [{ data: staff }, { data: openSh }, { data: todaySh }] = await Promise.all([
     db.from("employees").select("id, full_name, unit_id, branch:branches(name)").eq("organization_id", emp.organization_id).eq("is_active", true).in("unit_id", ids.length ? ids : [""]),
     db.from("station_shifts").select("*").in("branch_id", ids.length ? ids : [""]).eq("status", "open"),
     db.from("station_shifts").select("branch_id, sales_amount").in("branch_id", ids.length ? ids : [""]).eq("status", "closed").gte("closed_at", `${today}T00:00:00+08:00`),
-    isAdmin ? db.from("fuel_types").select("*").eq("organization_id", emp.organization_id).order("name") : Promise.resolve({ data: [] }),
   ]);
   const names = new Map((staff ?? []).map((e) => [e.id, e.full_name as string]));
 
@@ -89,28 +87,10 @@ export default async function StationHome() {
       </div>
 
       {isAdmin && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <section className="card h-fit space-y-2">
-            <h2 className="font-semibold">Шатахууны төрөл, үнэ</h2>
-            <p className="text-xs text-gray-500">Бүх станцад нийтлэг. Ээлж хаах үеийн үнээр борлуулалт тооцогдоно.</p>
-            {((fuels ?? []) as FuelType[]).map((f) => (
-              <form key={f.id} action={saveFuelType} className="grid grid-cols-[1fr_6.5rem_auto] items-center gap-2 border-b border-gray-100 pb-2">
-                <input type="hidden" name="id" value={f.id} />
-                <input name="name" defaultValue={f.name} className="input py-1" required />
-                <input name="price" defaultValue={Number(f.price)} inputMode="decimal" className="input py-1 text-right" required />
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1 text-xs" title="Идэвхтэй"><input type="checkbox" name="is_active" defaultChecked={f.is_active} className="accent-brand" />✓</label>
-                  <button className="btn-ghost px-2 py-1 text-xs">Хадгалах</button>
-                </div>
-              </form>
-            ))}
-            <form action={saveFuelType} className="grid grid-cols-[1fr_6.5rem_auto] items-center gap-2 pt-1">
-              <input name="name" className="input py-1" placeholder="АИ-92" required />
-              <input name="price" inputMode="decimal" className="input py-1 text-right" placeholder="₮/литр" required />
-              <button className="btn-primary px-3 py-1 text-xs">Нэмэх</button>
-            </form>
-          </section>
-        </div>
+        <p className="card text-sm text-gray-600">
+          Бүтээгдэхүүн, үнэ, сав, хошуу, савны таблиц: Удирдлага → Тохиргоо →{" "}
+          <Link href="/admin/settings/station" className="text-brand underline">ШТС тохиргоо</Link>
+        </p>
       )}
     </AppShell>
   );

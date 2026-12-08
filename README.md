@@ -44,3 +44,31 @@ Cloudflare dashboard → **Workers & Pages → Create → Import a repository** 
 - **Settings → Variables and Secrets** (Build болон Runtime хоёуланд): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (Secret).
 
 Локалаар Workers орчинд турших: `.dev.vars` файлд дээрх 3 утгыг бичээд `npm run preview`.
+
+## ААНБ — савны хэмжилт, ээлжийн тайлан
+
+Google Sheets / Apps Script «shts-tailan» v6-ийг ШТС апп руу шилжүүлсэн.
+
+| Sheet / Apps Script | ERP |
+|---|---|
+| Вэб маягт (Index.html, `?k=` холбоос) | ШТС апп → станц → **Хэмжилт · ээлжийн тайлан** (`/station/<id>/measure`), эрх `station.measure` |
+| «Станц»: station_code, Агуулах | **Удирдлага → Тохиргоо → ААНБ илгээлт** |
+| «Сав»: дугаар, бүтээгдэхүүн, үнэ | Савны дугаар (`tank_no`, зөвхөн цифр) мөн тэнд; үнэ нь шатахууны төрлөөс |
+| «Станц»: түгээгчид | Тухайн ШТС салбарт оноосон ажилтнууд |
+| «Төлбөр», «Нэмэлт талбар», «Тохиргоо», «Лог» | **Удирдлага → Тохиргоо → ААНБ илгээлт** (`/admin/settings/aanb`, зөвхөн админ) |
+| client_secret (Script Properties) | `AANB_CLIENT_SECRET` орчны хувьсагч |
+| Өдөр бүрийн trigger (`dailySend`) | `GET /api/aanb/cron` + `Authorization: Bearer <AANB_CRON_SECRET>` |
+
+Суулгах:
+1. Supabase SQL Editor дээр `0011_station_measure.sql`, `0012_measure_report_date.sql`, `0013_station_config.sql`-ийг дарааллаар нь ажиллуулна.
+   ШТС-ийн бүтээгдэхүүн, үнэ (ШТС тус бүрээр, түүхтэй), сав, хошуу, савны таблиц (өндөр см → литр): **Удирдлага → Тохиргоо → ШТС тохиргоо**.
+2. `AANB_CLIENT_SECRET`, `AANB_CRON_SECRET`-ийг `.env.local` болон Cloudflare secret-д нэмнэ.
+3. Удирдлага → Тохиргоо → ААНБ илгээлт хуудсанд AUTH_URL, CLIENT_ID, компанийн код, төлбөрийн мөрүүдийг оруулна → «Холболт шалгах».
+4. Мөн тэнд станц бүрийн station_code, савны дугаарыг оруулна. Тайлангийн огноо: өчигдрийн өглөө → өнөөдрийн өглөөний ээлж = өчигдөр.
+5. Өдөр бүр илгээх: Supabase `pg_cron` + `pg_net` (эсвэл cron-job.org)-оор `/api/aanb/cron`-ийг дуудна. Жишээ (09:00 УБ = 01:00 UTC):
+   ```sql
+   select cron.schedule('aanb-daily', '0 1 * * *', $$
+     select net.http_get('https://<домэйн>/api/aanb/cron',
+       headers := jsonb_build_object('Authorization', 'Bearer <AANB_CRON_SECRET>'));
+   $$);
+   ```

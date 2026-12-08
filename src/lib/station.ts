@@ -9,14 +9,18 @@ export type TankInfo = Tank & { fuel: FuelType };
 /** Станцын сав, хошуу, шатахууны төрөл (идэвхтэй) */
 export async function loadStationSetup(orgId: string, branchId: string) {
   const db = createAdminClient();
-  const [fuels, tanks, nozzles] = await Promise.all([
+  const [fuels, own, tanks, nozzles] = await Promise.all([
     db.from("fuel_types").select("*").eq("organization_id", orgId),
+    db.from("station_fuel_prices").select("fuel_type_id, price").eq("branch_id", branchId),
     db.from("station_tanks").select("*").eq("organization_id", orgId).eq("branch_id", branchId).eq("is_active", true).order("name"),
     db.from("station_nozzles").select("*").eq("organization_id", orgId).eq("branch_id", branchId).eq("is_active", true).order("name"),
   ]);
-  const fuelMap = new Map(((fuels.data ?? []) as FuelType[]).map((f) => [f.id, { ...f, price: Number(f.price) }]));
+  // ШТС-ийн өөрийн үнэ байвал түүнийг, үгүй бол бүтээгдэхүүний үндсэн үнийг авна
+  const ownPrice = new Map((own.data ?? []).map((p) => [p.fuel_type_id as string, Number(p.price)]));
+  const fuelMap = new Map(((fuels.data ?? []) as FuelType[]).map((f) => [f.id, { ...f, price: ownPrice.get(f.id) ?? Number(f.price) }]));
   const tankList: TankInfo[] = ((tanks.data ?? []) as Tank[])
-    .filter((t) => fuelMap.has(t.fuel_type_id))
+    // 0 ₮ = тухайн салбарт хаалттай бүтээгдэхүүн (Удирдлага → ШТС тохиргоо)
+    .filter((t) => fuelMap.has(t.fuel_type_id) && fuelMap.get(t.fuel_type_id)!.price > 0)
     .map((t) => ({ ...t, fuel: fuelMap.get(t.fuel_type_id)! }));
   const tankMap = new Map(tankList.map((t) => [t.id, t]));
   const nozzleList: NozzleInfo[] = ((nozzles.data ?? []) as Nozzle[])

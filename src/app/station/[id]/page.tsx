@@ -65,7 +65,7 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
       {nozzles.length === 0 ? (
         <section className="card text-sm text-gray-500">
           Энэ станцад сав, хошуу тохируулаагүй байна.{" "}
-          {isAdmin ? <Link href={`/station/${station.id}/settings`} className="text-brand underline">Тохиргоо → Сав, хошуу нэмэх</Link> : "Админд хандана уу."}
+          {isAdmin ? <Link href={`/admin/settings/station?s=${station.id}`} className="text-brand underline">ШТС тохиргоо → Сав, хошуу нэмэх</Link> : "Админд хандана уу."}
         </section>
       ) : open ? (
         <>

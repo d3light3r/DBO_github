@@ -7,6 +7,8 @@ import { Icon, type IconName } from "@/components/icons";
 const tabs: { href: string; label: string; icon: IconName }[] = [
   { href: "/admin/settings/permissions", label: "Аппаар", icon: "list" },
   { href: "/admin/settings/employees", label: "Ажилтнаар", icon: "users" },
+  { href: "/admin/settings/station", label: "ШТС тохиргоо", icon: "fuel" },
+  { href: "/admin/settings/aanb", label: "ААНБ илгээлт", icon: "send" },
 ];
 
 export function SettingsTabs() {

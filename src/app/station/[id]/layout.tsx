@@ -12,6 +12,7 @@ export default async function StationLayout({ children, params }: { children: Re
   const entry = can(emp, "station.talon.redeem") || can(emp, "station.talon.import");
   const all: [boolean, NavItem][] = [
     [true, { href: base, label: "Ээлж", icon: "clock", exact: true }],
+    [can(emp, "station.measure"), { href: `${base}/measure`, label: station.is_depot ? "Савны хэмжилт" : "Хэмжилт · ээлжийн тайлан", icon: "chart" }],
     [entry, { href: `${base}/talons`, label: "Ашигласан талон бүртгэх", icon: "ticket", exact: true }],
     [can(emp, "station.talon.search"), { href: `${base}/talons/search`, label: "Талон шүүх", icon: "search" }],
     [true, { href: `${base}/report`, label: "Тайлан", icon: "report", also: [`${base}/shift`] }],
