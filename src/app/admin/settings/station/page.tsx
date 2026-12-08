@@ -4,8 +4,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ConfirmButton } from "@/components/confirm-button";
 import { fmtDateTime } from "@/lib/time";
 import type { FuelType, Nozzle, Tank } from "@/lib/types";
-import { changePrice, removeNozzle, removeTank, saveFuel, saveNozzle, saveTank } from "./actions";
+import { changePrice, removeNozzle, removeTank, saveFuel, saveNozzle, savePayType, saveTank } from "./actions";
+import { PAY_CALC_LABELS, PAY_KIND_LABELS } from "@/lib/measure-calc";
 
+type PayRow = { id: string; branch_id: string | null; name: string; kind: string; face_value: number; calc: string; per_product: boolean; sort: number; is_active: boolean };
 type Hist = { id: string; fuel_type_id: string; branch_id: string | null; old_price: number | null; new_price: number; effective_at: string; note: string | null; employee: { full_name: string } | null };
 
 const row = "grid items-center gap-2 border-b border-gray-100 py-2 last:border-0";
@@ -50,12 +52,14 @@ export default async function StationConfigPage({ searchParams }: { searchParams
   const pricesOf = (f: FuelType) =>
     Object.fromEntries([["", Number(f.price)], ...stations.map((x) => [x.id, ownPrice.get(`${x.id}|${f.id}`) ?? Number(f.price)])]) as Record<string, number>;
 
-  const [{ data: tk }, { data: nz }] = station
+  const [{ data: tk }, { data: nz }, { data: pt }] = station
     ? await Promise.all([
         db.from("station_tanks").select("*").eq("branch_id", station.id),
         db.from("station_nozzles").select("*").eq("branch_id", station.id).order("name"),
+        db.from("station_pay_types").select("*").eq("organization_id", org).or(`branch_id.is.null,branch_id.eq.${station.id}`).order("sort").order("created_at"),
       ])
-    : [{ data: [] }, { data: [] }];
+    : [{ data: [] }, { data: [] }, { data: [] }];
+  const pays = (pt ?? []) as PayRow[];
   // Савыг дугаараар (1, 2, … 10) эрэмбэлнэ
   const tanks = ((tk ?? []) as Tank[]).sort((a, b) => Number(a.tank_no || 1e9) - Number(b.tank_no || 1e9) || a.name.localeCompare(b.name));
   const nozzles = (nz ?? []) as Nozzle[];
@@ -299,6 +303,72 @@ export default async function StationConfigPage({ searchParams }: { searchParams
             <p className="pt-2 text-xs text-gray-400">
               Түүхгүй сав, хошууг «Хасах» дарахад бүр устгана. Тайлан, ээлжид бүртгэгдсэн бол хуучин тайланг эвдэхгүйн тулд идэвхгүй болгоно.
             </p>
+          </section>
+
+          {/* ---------- Төлбөрийн суваг ---------- */}
+          <section className="card space-y-2">
+            <h2 className="font-semibold">💳 {station.name} · Төлбөрийн суваг</h2>
+            <p className="text-xs text-gray-500">
+              Өдрийн тайланд бүтээгдэхүүн тус бүрээр бөглөнө. <b>Дүн</b> = ₮ (Qpay, карт, мобайл), <b>Тоо</b> = ширхэг × нэрлэсэн үнэ (талон),
+              <b> Литр</b> = литр × үнэ (гэрээт, дотоод). Бэлэн = борлуулалт − «Хасах» + «Нэмэх». «Бүтээгдэхүүнээр» тэмдэглээгүй бол нэг нүд (ж: тосны борлуулалт).
+            </p>
+            <div className="overflow-x-auto">
+              <table className="text-sm">
+                <thead className="text-left text-xs text-gray-400">
+                  <tr>
+                    <th className="pb-1 pr-2 font-normal">№</th>
+                    <th className="pb-1 pr-2 font-normal">Нэр</th>
+                    <th className="pb-1 pr-2 font-normal">Хамрах</th>
+                    <th className="pb-1 pr-2 font-normal">Төрөл</th>
+                    <th className="pb-1 pr-2 font-normal">Нэг ширхэг ₮</th>
+                    <th className="pb-1 pr-2 font-normal">Тооцоо</th>
+                    <th className="pb-1 pr-2 font-normal">Бүтээгдэхүүнээр</th>
+                    <th colSpan={2} />
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...pays, null].map((p) => {
+                    const fid = p ? `pay-${p.id}` : "pay-new";
+                    return (
+                      <tr key={fid} className={`border-t ${p ? "border-gray-100" : "border-gray-200"} ${p && !p.is_active ? "opacity-60" : ""}`}>
+                        <td className="py-1.5 pr-2">
+                          <form id={fid} action={savePayType}>
+                            <input type="hidden" name="station_id" value={station.id} />
+                            {p && <input type="hidden" name="id" value={p.id} />}
+                          </form>
+                          <input form={fid} name="sort" defaultValue={p ? p.sort : pays.length + 1} inputMode="numeric" className="input w-12 py-1 text-center" />
+                        </td>
+                        <td className="pr-2"><input form={fid} name="name" defaultValue={p?.name ?? ""} placeholder="Qpay-1 / Талон 50000 / Гэрээт" required className="input w-48 py-1" /></td>
+                        <td className="pr-2">
+                          <select form={fid} name="branch_id" defaultValue={p ? (p.branch_id ?? "") : station.id} className="input w-32 py-1">
+                            <option value={station.id}>{station.name}</option>
+                            <option value="">Бүх ШТС</option>
+                          </select>
+                        </td>
+                        <td className="pr-2">
+                          <select form={fid} name="kind" defaultValue={p?.kind ?? "amount"} className="input w-32 py-1">
+                            {Object.entries(PAY_KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                          </select>
+                        </td>
+                        <td className="pr-2"><input form={fid} name="face_value" defaultValue={p?.kind === "count" ? Number(p.face_value) : ""} inputMode="decimal" placeholder="50000" className="input w-24 py-1 text-right" /></td>
+                        <td className="pr-2">
+                          <select form={fid} name="calc" defaultValue={p?.calc ?? "minus"} className="input w-28 py-1">
+                            {Object.entries(PAY_CALC_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                          </select>
+                        </td>
+                        <td className="pr-2 text-center"><input form={fid} type="checkbox" name="per_product" defaultChecked={p ? p.per_product : true} className="accent-brand" /></td>
+                        <td className="pr-2">
+                          {p && <label className="flex items-center gap-1 text-xs"><input form={fid} type="checkbox" name="is_active" defaultChecked={p.is_active} className="accent-brand" />Идэвхтэй</label>}
+                        </td>
+                        <td>
+                          <button form={fid} className={p ? "btn-ghost px-2 py-1 text-xs" : "btn-primary px-3 py-1 text-xs"}>{p ? "Хадгалах" : "Нэмэх"}</button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </section>
         </>
       )}

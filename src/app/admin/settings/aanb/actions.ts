@@ -8,12 +8,6 @@ import { fetchToken, loadAanbSettings, sendPending } from "@/lib/aanb";
 /** ААНБ илгээлтийн тохиргоо — зөвхөн админ (Удирдлага → Тохиргоо → ААНБ илгээлт) */
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
-const num = (f: FormData, k: string) => {
-  const v = s(f, k).replace(/[\s,]/g, "");
-  if (v === "") return null;
-  const x = Number(v);
-  return Number.isFinite(x) ? x : null;
-};
 
 /** Станц (ШТС салбар) нь энэ байгууллагынх эсэх */
 async function ownStation(orgId: string, id: string) {
@@ -42,32 +36,6 @@ export async function saveStationAanb(f: FormData) {
     if (no && !/^\d{1,10}$/.test(no)) continue; // ААНБ: зөвхөн цифр
     await db.from("station_tanks").update({ tank_no: no || null }).eq("id", t.id).eq("branch_id", stationId);
   }
-  revalidatePath(PAGE);
-  revalidatePath("/station", "layout");
-}
-
-// ---------------- ААНБ: төлбөрийн төрөл (терминал, Qpay, талон…) ----------------
-export async function savePayType(f: FormData) {
-  const me = await requireAdmin();
-  const db = createAdminClient();
-  const name = s(f, "name").slice(0, 100);
-  if (!name) return;
-  const branchId = s(f, "branch_id") || null;
-  if (branchId && !(await ownStation(me.organization_id, branchId))) return;
-  const kind = s(f, "kind") === "count" ? "count" : "amount";
-  const calc = ["minus", "plus", "none"].includes(s(f, "calc")) ? s(f, "calc") : "minus";
-  const id = s(f, "id");
-  const row = {
-    name,
-    branch_id: branchId,
-    kind,
-    face_value: kind === "count" ? Math.max(0, num(f, "face_value") ?? 0) : 0,
-    calc,
-    sort: Math.trunc(num(f, "sort") ?? 0),
-    is_active: id ? f.get("is_active") === "on" : true,
-  };
-  if (id) await db.from("station_pay_types").update(row).eq("id", id).eq("organization_id", me.organization_id);
-  else await db.from("station_pay_types").insert({ ...row, organization_id: me.organization_id });
   revalidatePath(PAGE);
   revalidatePath("/station", "layout");
 }

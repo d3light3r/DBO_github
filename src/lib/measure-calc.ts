@@ -8,7 +8,7 @@ export type PayCalc = "minus" | "plus" | "none";
 export type PayType = { id: string; name: string; kind: PayKind; face_value: number; calc: PayCalc };
 
 export const PAY_CALC_LABELS: Record<PayCalc, string> = { minus: "Хасах", plus: "Нэмэх", none: "Тооцохгүй" };
-export const PAY_KIND_LABELS: Record<PayKind, string> = { amount: "Дүн", count: "Тоо (ширхэг)" };
+export const PAY_KIND_LABELS: Record<PayKind | "liters", string> = { amount: "Дүн (₮)", count: "Тоо (ширхэг)", liters: "Литр" };
 
 export type Extras = { level: boolean; sg: boolean; temp: boolean };
 export const EXTRA_FIELDS = [

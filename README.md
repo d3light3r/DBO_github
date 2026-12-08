@@ -60,7 +60,7 @@ Google Sheets / Apps Script «shts-tailan» v6-ийг ШТС апп руу ши�
 | Өдөр бүрийн trigger (`dailySend`) | `GET /api/aanb/cron` + `Authorization: Bearer <AANB_CRON_SECRET>` |
 
 Суулгах:
-1. Supabase SQL Editor дээр `0011_station_measure.sql`, `0012_measure_report_date.sql`, `0013_station_config.sql`-ийг дарааллаар нь ажиллуулна.
+1. Supabase SQL Editor дээр `0011_station_measure.sql`, `0012_measure_report_date.sql`, `0013_station_config.sql`, `0014_daily_report.sql`-ийг дарааллаар нь ажиллуулна.
    ШТС-ийн бүтээгдэхүүн, үнэ (ШТС тус бүрээр, түүхтэй), сав, хошуу, савны таблиц (өндөр см → литр): **Удирдлага → Тохиргоо → ШТС тохиргоо**.
 2. `AANB_CLIENT_SECRET`, `AANB_CRON_SECRET`-ийг `.env.local` болон Cloudflare secret-д нэмнэ.
 3. Удирдлага → Тохиргоо → ААНБ илгээлт хуудсанд AUTH_URL, CLIENT_ID, компанийн код, төлбөрийн мөрүүдийг оруулна → «Холболт шалгах».

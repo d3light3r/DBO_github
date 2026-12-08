@@ -214,3 +214,35 @@ export async function saveCalibration(_: StationActionState, f: FormData): Promi
   revalidatePath(PAGE, "layout");
   return { ok: true, message: `${points.length} мөр хадгалагдлаа (${points[0].h}–${points[points.length - 1].h} см, дээд тал ${points[points.length - 1].l} л)` };
 }
+
+// ---------------- Төлбөрийн суваг (Qpay, карт, талон, гэрээт, дотоод, тос…) ----------------
+export async function savePayType(f: FormData) {
+  const me = await requireAdmin();
+  const db = createAdminClient();
+  const back = s(f, "station_id");
+  const name = s(f, "name").slice(0, 100);
+  if (!name) done(back, "⚠️ Сувгийн нэр хоосон байна");
+  const branchId = s(f, "branch_id") || null; // null = бүх ШТС
+  if (branchId && !(await ownStation(me.organization_id, branchId))) done(back, "⚠️ Станц олдсонгүй");
+  const kind = ["amount", "count", "liters"].includes(s(f, "kind")) ? s(f, "kind") : "amount";
+  const calc = ["minus", "plus", "none"].includes(s(f, "calc")) ? s(f, "calc") : "minus";
+  const face = num(f, "face_value") ?? 0;
+  if (kind === "count" && !(face > 0)) done(back, "⚠️ «Тоо» төрөлд нэг ширхэгийн үнэ (ж: 50000) бичнэ үү");
+  const perProduct = f.get("per_product") === "on";
+  if (kind !== "amount" && !perProduct) done(back, "⚠️ Ширхэг, литр төрөл бүтээгдэхүүнээр задрах ёстой (үнээр бодно)");
+  const id = s(f, "id");
+  const row = {
+    name,
+    branch_id: branchId,
+    kind,
+    face_value: kind === "count" ? face : 0,
+    calc,
+    per_product: perProduct,
+    sort: Math.trunc(num(f, "sort") ?? 0),
+    is_active: id ? f.get("is_active") === "on" : true,
+  };
+  const { error } = id
+    ? await db.from("station_pay_types").update(row).eq("id", id).eq("organization_id", me.organization_id)
+    : await db.from("station_pay_types").insert({ ...row, organization_id: me.organization_id });
+  done(back, error ? `⚠️ Алдаа: ${error.message}` : `«${name}» хадгалагдлаа`);
+}

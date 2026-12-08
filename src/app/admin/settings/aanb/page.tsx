@@ -1,16 +1,13 @@
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { apiHost, envAuth, loadAanbSettings } from "@/lib/aanb";
-import { PAY_CALC_LABELS, PAY_KIND_LABELS } from "@/lib/measure-calc";
 import { fmtDateTime } from "@/lib/time";
-import { saveAanbSettings, savePayType, saveStationAanb } from "./actions";
+import { saveAanbSettings, saveStationAanb } from "./actions";
 import { AanbButtons } from "./aanb-buttons";
 
-type PayRow = { id: string; branch_id: string | null; name: string; kind: string; face_value: number; calc: string; sort: number; is_active: boolean };
 type StationRow = { id: string; name: string; aanb_code: string | null; is_depot: boolean; is_active: boolean };
 type TankRow = { id: string; branch_id: string; name: string; tank_no: string | null; is_active: boolean; fuel: { name: string } | null };
 type LineRow = { report_id: string; branch_id: string; tank_no: string; product: string; volume_l: number; mass_kg: number; aanb_status: string | null; measured_at: string };
-const row = "grid items-center gap-2 border-b border-gray-100 py-2 last:border-0";
 const statusCls = (s: string | null) => (!s ? "text-gray-400" : s.startsWith("ИЛГЭЭСЭН") ? "text-emerald-600" : "text-brand");
 
 /** Удирдлага → Тохиргоо → ААНБ илгээлт (зөвхөн админ). client_secret нь .env.local / Cloudflare secret-д */
@@ -18,29 +15,20 @@ export default async function AanbSettingsPage() {
   const me = await requireAdmin();
   const db = createAdminClient();
   const org = me.organization_id;
-  const [s, { data: pt }, { data: logs }, { count: pending }, { data: st }, { data: tk }, { data: ln }] = await Promise.all([
+  const [s, { data: logs }, { count: pending }, { data: st }, { data: tk }, { data: ln }] = await Promise.all([
     loadAanbSettings(org),
-    db.from("station_pay_types").select("*").eq("organization_id", org).order("sort").order("created_at"),
     db.from("aanb_send_log").select("*").eq("organization_id", org).order("ran_at", { ascending: false }).limit(15),
     db.from("measure_lines").select("id", { count: "exact", head: true }).eq("organization_id", org).is("aanb_status", null),
     db.from("units").select("id, name, aanb_code, is_depot, is_active").eq("organization_id", org).eq("is_station", true).order("name"),
     db.from("station_tanks").select("id, branch_id, name, tank_no, is_active, fuel:fuel_types(name)").eq("organization_id", org).order("name"),
     db.from("measure_lines").select("report_id, branch_id, tank_no, product, volume_l, mass_kg, aanb_status, measured_at").eq("organization_id", org).order("measured_at", { ascending: false }).limit(30),
   ]);
-  const pays = (pt ?? []) as PayRow[];
   const stations = (st ?? []) as StationRow[];
   const tanks = (tk ?? []) as unknown as TankRow[];
   const lines = (ln ?? []) as LineRow[];
   const stName = new Map(stations.map((x) => [x.id, x.name]));
   const secretSet = !!process.env["AANB_CLIENT_SECRET"];
   const ea = envAuth();
-  const stOptions = (
-    <>
-      <option value="">Бүх ШТС</option>
-      {stations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-    </>
-  );
-
   return (
     <div className="space-y-4">
       <p className="text-sm text-gray-500">
@@ -137,44 +125,6 @@ export default async function AanbSettingsPage() {
           })}
           {stations.length === 0 && <p className="text-sm text-gray-400">ШТС салбар алга.</p>}
         </div>
-      </section>
-
-      {/* ---- Төлбөрийн мөрүүд ---- */}
-      <section className="card space-y-1">
-        <h2 className="font-semibold">💳 Төлбөрийн задаргааны мөрүүд</h2>
-        <p className="text-xs text-gray-500">
-          Тушаах бэлэн мөнгө = борлуулалт − «Хасах» + «Нэмэх». «Тоо» төрөл (талон) бол ширхэг × нэг ширхэгийн үнэ.
-        </p>
-        {pays.map((p) => (
-          <form key={p.id} action={savePayType} className={`${row} grid-cols-2 md:grid-cols-[3rem_1fr_8rem_7rem_6rem_7rem_auto_auto]`}>
-            <input type="hidden" name="id" value={p.id} />
-            <input name="sort" defaultValue={p.sort} inputMode="numeric" className="input py-1 text-right" title="Дараалал" />
-            <input name="name" defaultValue={p.name} className="input py-1" required />
-            <select name="branch_id" defaultValue={p.branch_id ?? ""} className="input py-1">{stOptions}</select>
-            <select name="kind" defaultValue={p.kind} className="input py-1">
-              {Object.entries(PAY_KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-            <input name="face_value" defaultValue={p.kind === "count" ? Number(p.face_value) : ""} inputMode="decimal" className="input py-1 text-right" placeholder="Нэг ширхэг ₮" />
-            <select name="calc" defaultValue={p.calc} className="input py-1">
-              {Object.entries(PAY_CALC_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-            <label className="flex items-center gap-1 text-xs"><input type="checkbox" name="is_active" defaultChecked={p.is_active} className="accent-brand" />Идэвхтэй</label>
-            <button className="btn-ghost px-2 py-1 text-xs">Хадгалах</button>
-          </form>
-        ))}
-        <form action={savePayType} className={`${row} grid-cols-2 pt-3 md:grid-cols-[3rem_1fr_8rem_7rem_6rem_7rem_auto]`}>
-          <input name="sort" defaultValue={pays.length + 1} inputMode="numeric" className="input py-1 text-right" />
-          <input name="name" className="input py-1" placeholder="Qpay 1 / Талон 20000" required />
-          <select name="branch_id" defaultValue="" className="input py-1">{stOptions}</select>
-          <select name="kind" defaultValue="amount" className="input py-1">
-            {Object.entries(PAY_KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-          <input name="face_value" inputMode="decimal" className="input py-1 text-right" placeholder="Нэг ширхэг ₮" />
-          <select name="calc" defaultValue="minus" className="input py-1">
-            {Object.entries(PAY_CALC_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-          <button className="btn-primary px-3 py-1 text-xs">Нэмэх</button>
-        </form>
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
