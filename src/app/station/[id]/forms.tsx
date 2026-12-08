@@ -23,15 +23,56 @@ function NumInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input inputMode="decimal" autoComplete="off" className="input text-right tabular-nums" {...props} />;
 }
 
+/** Шошго + нүд: утсанд хоёр тал, компьютерт ойрхон (хол зайгүй) */
+const FIELD = "grid grid-cols-[1fr_9rem] items-center gap-2 text-sm sm:grid-cols-[16rem_11rem]";
+/** Хошууны мөр: утсанд [нэр+эхлэх | нүд] + доор үр дүн; компьютерт Хошуу | Эхлэх | Дуусах | Зарсан */
+const NOZZLE_ROW =
+  "grid grid-cols-[1fr_9rem] items-center gap-x-3 gap-y-0.5 rounded-lg px-2 py-1.5 text-sm odd:bg-gray-50 sm:grid-cols-[8rem_9rem_11rem_1fr]";
+
+const nozzleLabel = (name: string) => (/^\d+$/.test(name.trim()) ? `Хошуу ${name.trim()}` : name);
+
+/** Хошуунуудыг савоор нь бүлэглэнэ (тохиргооны дарааллаар) */
+function byTank<T extends { n: NozzleView }>(rows: T[], tanks: TankView[]) {
+  const name = new Map(tanks.map((t) => [t.id, t.name]));
+  const groups: { tankId: string; title: string; fuel: string; rows: T[] }[] = [];
+  for (const r of rows) {
+    let g = groups.find((x) => x.tankId === r.n.tankId);
+    if (!g) groups.push((g = { tankId: r.n.tankId, title: name.get(r.n.tankId) ?? "Сав", fuel: r.n.fuelName, rows: [] }));
+    g.rows.push(r);
+  }
+  return groups;
+}
+
+function TankHeader({ title, fuel }: { title: string; fuel: string }) {
+  return (
+    <p className="mt-2 flex items-center gap-2 border-b border-gray-200 pb-1 text-sm font-semibold">
+      🛢 {title} <span className="text-xs font-normal text-gray-500">· {fuel}</span>
+    </p>
+  );
+}
+
+function NozzleHead({ start, end }: { start: string; end: string }) {
+  return (
+    <div className="hidden grid-cols-[8rem_9rem_11rem_1fr] gap-x-3 px-2 text-[11px] text-gray-400 sm:grid">
+      <span>Хошуу</span>
+      <span className="text-right">{start}</span>
+      <span className="text-right">{end}</span>
+      <span />
+    </div>
+  );
+}
+
 // ---------------- Ээлж нээх ----------------
 export function OpenShiftForm({
   stationId,
   nozzles,
   lastEnd,
   handoverExpected,
+  tanks = [],
 }: {
   stationId: string;
   nozzles: NozzleView[];
+  tanks?: TankView[];
   lastEnd: Record<string, number>;
   handoverExpected: number;
 }) {
@@ -45,23 +86,30 @@ export function OpenShiftForm({
       <input type="hidden" name="station_id" value={stationId} />
       <h2 className="font-semibold">Ээлж нээх</h2>
 
-      <div className="space-y-2">
+      <div className="space-y-1">
         <p className="text-sm font-medium">1. Тоолуурын эхлэх заалт</p>
-        {nozzles.map((n) => (
-          <label key={n.id} className="grid grid-cols-[1fr_9rem] items-center gap-2 text-sm">
-            <span>
-              {n.name} <span className="text-xs text-gray-400">· {n.fuelName}</span>
-              {lastEnd[n.id] != null && <span className="block text-[11px] text-gray-400">Өмнөх ээлж: {lastEnd[n.id]}</span>}
-            </span>
-            <NumInput name={`start_${n.id}`} defaultValue={lastEnd[n.id] ?? ""} required />
-          </label>
+        {byTank(nozzles.map((n) => ({ n })), tanks).map((g) => (
+          <div key={g.tankId} className="space-y-0.5">
+            <TankHeader title={g.title} fuel={g.fuel} />
+            <NozzleHead start="Өмнөх ээлж" end="Эхлэх заалт" />
+            {g.rows.map(({ n }) => (
+              <label key={n.id} className={NOZZLE_ROW}>
+                <span>
+                  <b className="font-medium">{nozzleLabel(n.name)}</b>
+                  {lastEnd[n.id] != null && <span className="block text-[11px] text-gray-400 sm:hidden">Өмнөх ээлж: {lastEnd[n.id]}</span>}
+                </span>
+                <span className="hidden text-right text-xs tabular-nums text-gray-500 sm:block">{lastEnd[n.id] ?? "—"}</span>
+                <NumInput name={`start_${n.id}`} defaultValue={lastEnd[n.id] ?? ""} required />
+              </label>
+            ))}
+          </div>
         ))}
       </div>
 
       <div className="space-y-2">
         <p className="text-sm font-medium">2. Өмнөх ээлжээс хүлээн авсан бэлэн мөнгө</p>
         <p className="text-xs text-gray-500">Өмнөх ээлж шилжүүлсэн гэж бүртгэсэн: <b>{fmtMoney(handoverExpected)}</b>. Бодитоор тоолоод оруулна уу.</p>
-        <NumInput name="handover_received" value={received} onChange={(e) => setReceived(e.target.value)} placeholder="0" required />
+        <NumInput name="handover_received" value={received} onChange={(e) => setReceived(e.target.value)} placeholder="0" required className="input text-right tabular-nums sm:w-[11rem]" />
         {handoverDiff != null && handoverDiff !== 0 && (
           <p className="text-xs text-amber-700">Зөрүү: {fmtMoney(handoverDiff)} — ээлж нээсний дараа менежерт мэдэгдээрэй.</p>
         )}
@@ -142,25 +190,31 @@ export function CloseShiftForm({
       <input type="hidden" name="station_id" value={stationId} />
       <h2 className="font-semibold">Ээлж хаах</h2>
 
-      <div className="space-y-2">
+      <div className="space-y-1">
         <p className="text-sm font-medium">1. Тоолуурын дуусах заалт</p>
-        {rows.map(({ n, start, bad, sales }) => (
-          <div key={n.id} className="space-y-1">
-            <label className="grid grid-cols-[1fr_9rem] items-center gap-2 text-sm">
-              <span>
-                {n.name} <span className="text-xs text-gray-400">· {n.fuelName} · {fmtMoney(n.price)}/л</span>
-                <span className="block text-[11px] text-gray-400">Эхлэх: {start}</span>
-              </span>
-              <NumInput
-                name={`end_${n.id}`}
-                value={ends[n.id] ?? ""}
-                onChange={(e) => setEnds({ ...ends, [n.id]: e.target.value })}
-                required
-                className={`input text-right tabular-nums ${bad ? "border-brand" : ""}`}
-              />
-            </label>
-            {bad && <p className="text-right text-xs text-brand">Эхлэх заалтаас бага байна</p>}
-            {sales && <p className="text-right text-xs text-gray-500">{fmtLiters(sales.liters)} · {fmtMoney(sales.amount)}</p>}
+        {byTank(rows, tanks).map((g) => (
+          <div key={g.tankId} className="space-y-0.5">
+            <TankHeader title={g.title} fuel={`${g.fuel} · ${fmtMoney(g.rows[0].n.price)}/л`} />
+            <NozzleHead start="Эхлэх" end="Дуусах заалт" />
+            {g.rows.map(({ n, start, bad, sales }) => (
+              <label key={n.id} className={NOZZLE_ROW}>
+                <span>
+                  <b className="font-medium">{nozzleLabel(n.name)}</b>
+                  <span className="block text-[11px] text-gray-400 sm:hidden">Эхлэх: {start}</span>
+                </span>
+                <span className="hidden text-right text-xs tabular-nums text-gray-500 sm:block">{start}</span>
+                <NumInput
+                  name={`end_${n.id}`}
+                  value={ends[n.id] ?? ""}
+                  onChange={(e) => setEnds({ ...ends, [n.id]: e.target.value })}
+                  required
+                  className={`input py-1.5 text-right tabular-nums ${bad ? "border-brand" : ""}`}
+                />
+                <span className={`col-span-2 text-right text-xs tabular-nums sm:col-span-1 sm:text-left ${bad ? "text-brand" : "text-gray-500"}`}>
+                  {bad ? "Эхлэхээс бага байна" : sales ? `${fmtLiters(sales.liters)} · ${fmtMoney(sales.amount)}` : ""}
+                </span>
+              </label>
+            ))}
           </div>
         ))}
       </div>
@@ -175,7 +229,7 @@ export function CloseShiftForm({
             ["pay_credit", "Зээл"],
           ] as const
         ).map(([k, label]) => (
-          <label key={k} className="grid grid-cols-[1fr_9rem] items-center gap-2 text-sm">
+          <label key={k} className={FIELD}>
             <span>
               {label}
               {k === "pay_coupon" && talonAmount > 0 && (
@@ -189,7 +243,7 @@ export function CloseShiftForm({
         ))}
       </div>
 
-      <div className="rounded-xl bg-gray-50 p-3 text-sm">
+      <div className="rounded-xl bg-gray-50 p-3 text-sm sm:max-w-[27.5rem]">
         <div className="flex justify-between"><span className="text-gray-500">Тоолуураар борлуулалт</span><b className="tabular-nums">{fmtMoney(totals.amount)}</b></div>
         <div className="flex justify-between"><span className="text-gray-500">Нийт литр</span><span className="tabular-nums">{fmtLiters(totals.liters)}</span></div>
         <div className="flex justify-between"><span className="text-gray-500">Нийт орлого</span><span className="tabular-nums">{fmtMoney(totals.paid)}</span></div>
@@ -206,7 +260,7 @@ export function CloseShiftForm({
         <div className="space-y-2">
           <p className="text-sm font-medium">3. Савны хэмжилт (бодит үлдэгдэл, литр)</p>
           {tanks.map((t) => (
-            <label key={t.id} className="grid grid-cols-[1fr_9rem] items-center gap-2 text-sm">
+            <label key={t.id} className={FIELD}>
               <span>
                 {t.name} <span className="text-xs text-gray-400">· {t.fuelName}</span>
                 <span className="block text-[11px] text-gray-400">Дансаар: {fmtLiters(t.book - (soldByTank.get(t.id) ?? 0))}</span>
@@ -219,11 +273,11 @@ export function CloseShiftForm({
 
       <div className="space-y-2">
         <p className="text-sm font-medium">{tanks.length > 0 ? "4" : "3"}. Ээлж хүлээлцэх</p>
-        <label className="grid grid-cols-[1fr_9rem] items-center gap-2 text-sm">
+        <label className={FIELD}>
           <span>Дараагийн ээлжид үлдээх бэлэн мөнгө</span>
           <NumInput name="handover_cash" placeholder="0" required />
         </label>
-        <textarea name="note" className="input" rows={2} placeholder="Тэмдэглэл (зөрүүний шалтгаан г.м.)" maxLength={1000} />
+        <textarea name="note" className="input sm:max-w-[27.5rem]" rows={2} placeholder="Тэмдэглэл (зөрүүний шалтгаан г.м.)" maxLength={1000} />
       </div>
 
       <Message state={state} />
