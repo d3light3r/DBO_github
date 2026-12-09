@@ -20,11 +20,19 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
     db.from("station_shifts").select("handover_cash").eq("branch_id", station.id).eq("status", "closed").order("closed_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const open = openRow as StationShift | null;
-  const [statuses, cal, channels] = await Promise.all([
+  const [statuses, cal, channels, { data: staffRows }] = await Promise.all([
     tankStatuses(station.id, tanks),
     loadCalibration(tanks.map((t) => t.id)),
     loadPayTypes(emp.organization_id, station.id),
+    db.from("employees").select("id, full_name").eq("organization_id", emp.organization_id).eq("unit_id", station.id).eq("is_active", true).order("full_name"),
   ]);
+  // Ээлжийн түгээгч сонгох жагсаалт: станцын ажилтнууд + одоо нэвтэрсэн хүн + ээлжинд аль хэдийн бүртгэгдсэн хүмүүс
+  const staff = (staffRows ?? []).map((e) => ({ id: e.id as string, name: e.full_name as string }));
+  const addStaff = (id: string, name: string) => {
+    if (id && !staff.some((x) => x.id === id)) staff.push({ id, name });
+  };
+  addStaff(emp.id, emp.full_name);
+  (open?.attendant_ids ?? []).forEach((id, i) => addStaff(id, open?.attendant_names?.[i] ?? ""));
 
   const nozzleViews = nozzles.map((n) => ({ id: n.id, name: n.name, fuelId: n.fuel.id, fuelName: n.fuel.name, price: n.fuel.price, tankId: n.tank_id }));
   const tankViews = statuses.map((s) => ({
@@ -64,6 +72,7 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
           <>
             <h1 className="text-lg font-bold text-emerald-700">Ээлж нээлттэй</h1>
             <p className="text-sm text-gray-500">{fmtDateTime(open.opened_at)} · {openerName}</p>
+            {(open.attendant_names?.length ?? 0) > 0 && <p className="text-sm text-gray-600">👥 {open.attendant_names!.join(", ")}</p>}
             {Number(open.handover_received) !== Number(open.handover_expected) && (
               <p className="mt-1 text-xs text-amber-700">
                 Хүлээн авахад мөнгөний зөрүү: {fmtMoney(Number(open.handover_received) - Number(open.handover_expected))}
@@ -90,16 +99,19 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
                 {receipts.map((r) => (
                   <li key={r.id} className="flex justify-between py-1.5">
                     <span>{tankName.get(r.tank_id)}{r.doc_no && <span className="text-xs text-gray-400"> · №{r.doc_no}</span>}</span>
-                    <b className="tabular-nums">{fmtLiters(Number(r.liters))}</b>
+                    <b className="tabular-nums">
+                      {fmtLiters(Number(r.liters))}
+                      {r.mass_kg != null && <span className="ml-1 text-xs font-normal text-gray-500">· {Number(r.mass_kg).toLocaleString("en-US")} кг{r.sg != null ? ` · ${Number(r.sg)}` : ""}</span>}
+                    </b>
                   </li>
                 ))}
               </ul>
             )}
           </section>
-          <CloseShiftForm stationId={station.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} draft={open.close_draft ?? null} draftAt={open.close_draft_at ?? null} />
+          <CloseShiftForm stationId={station.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} draft={open.close_draft ?? null} draftAt={open.close_draft_at ?? null} staff={staff} attendants={open.attendant_ids ?? []} />
         </>
       ) : (
-        <OpenShiftForm stationId={station.id} nozzles={nozzleViews} tanks={tankViews} lastEnd={lastEnd} handoverExpected={Number(lastClosed?.handover_cash ?? 0)} />
+        <OpenShiftForm stationId={station.id} nozzles={nozzleViews} tanks={tankViews} staff={staff} defaultAttendants={[emp.id]} lastEnd={lastEnd} handoverExpected={Number(lastClosed?.handover_cash ?? 0)} />
       )}
 
       {tankViews.length > 0 && (

@@ -64,6 +64,7 @@ export default async function ShiftDetail({
         <p className="text-sm text-gray-500">
           Нээсэн: {fmtDateTime(s.opened_at)} ({name(s.opened_by)}) · {s.closed_at ? `Хаасан: ${fmtDateTime(s.closed_at)} (${name(s.closed_by)})` : "Нээлттэй"}
         </p>
+        {(s.attendant_names?.length ?? 0) > 0 && <p className="text-sm text-gray-600">👥 Түгээгчид: {s.attendant_names!.join(", ")}</p>}
       </div>
 
       <section className="card overflow-x-auto p-0">
@@ -156,7 +157,10 @@ export default async function ShiftDetail({
             {receipts.map((r) => (
               <li key={r.id} className="flex justify-between py-1.5">
                 <span>{fmtDateTime(r.received_at)} · №{r.doc_no ?? "—"} · {r.supplier ?? ""} · {name(r.received_by)}</span>
-                <b className="tabular-nums">{fmtLiters(Number(r.liters))}</b>
+                <b className="tabular-nums">
+                  {fmtLiters(Number(r.liters))}
+                  {r.mass_kg != null && <span className="ml-1 text-xs font-normal text-gray-500">· {Number(r.mass_kg).toLocaleString("en-US")} кг{r.sg != null ? ` · ${Number(r.sg)}` : ""}</span>}
+                </b>
               </li>
             ))}
           </ul>

@@ -153,7 +153,7 @@ export default async function StationReportPage({
                   const d = Number(s.difference ?? 0);
                   return (
                     <tr key={s.id}>
-                      <td className="text-xs">{fmtDateTime(s.opened_at)}<span className="block text-gray-400">{empName.get(s.opened_by)}</span></td>
+                      <td className="text-xs">{fmtDateTime(s.opened_at)}<span className="block text-gray-400">{s.attendant_names?.length ? s.attendant_names.join(", ") : empName.get(s.opened_by)}</span></td>
                       <td className="text-xs">{s.closed_at ? fmtDateTime(s.closed_at) : ""}<span className="block text-gray-400">{s.closed_by ? empName.get(s.closed_by) : ""}</span></td>
                       <td className="text-right tabular-nums">{fmtLiters(Number(s.sales_liters))}</td>
                       <td className="text-right tabular-nums">{fmtMoney(Number(s.sales_amount))}</td>

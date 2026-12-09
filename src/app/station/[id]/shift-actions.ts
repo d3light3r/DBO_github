@@ -31,6 +31,17 @@ async function requireStation(f: FormData): Promise<{ emp: Employee; branchId: s
 }
 
 const stationPath = (id: string) => `/station/${id}`;
+const missingColumn = (e: { message: string } | null) => !!e && /column|schema cache/i.test(e.message);
+
+/** Ээлжинд гарсан түгээгчид: формын «attendants» → байгууллагын идэвхтэй ажилтнууд */
+async function pickAttendants(f: FormData, orgId: string): Promise<{ ids: string[]; names: string[] }> {
+  const ids = [...new Set(f.getAll("attendants").map(String).filter(Boolean))].slice(0, 10);
+  if (!ids.length) return { ids: [], names: [] };
+  const { data } = await createAdminClient().from("employees").select("id, full_name").eq("organization_id", orgId).eq("is_active", true).in("id", ids);
+  const byId = new Map((data ?? []).map((e) => [e.id as string, e.full_name as string]));
+  const ok = ids.filter((i) => byId.has(i));
+  return { ids: ok, names: ok.map((i) => byId.get(i)!) };
+}
 
 // ---------------- Ээлж нээх ----------------
 export async function openShift(_prev: StationState, f: FormData): Promise<StationState> {
@@ -59,17 +70,22 @@ export async function openShift(_prev: StationState, f: FormData): Promise<Stati
     .limit(1)
     .maybeSingle();
 
-  const { data: shift, error } = await db
+  const att = await pickAttendants(f, emp.organization_id);
+  if (!att.ids.length) return { ok: false, message: "Ээлжинд гарч буй түгээгчдээ сонгоно уу." };
+  const base = {
+    organization_id: emp.organization_id,
+    branch_id: branchId,
+    opened_by: emp.id,
+    handover_expected: Number(last?.handover_cash ?? 0),
+    handover_received: round2(received),
+  };
+  let { data: shift, error } = await db
     .from("station_shifts")
-    .insert({
-      organization_id: emp.organization_id,
-      branch_id: branchId,
-      opened_by: emp.id,
-      handover_expected: Number(last?.handover_cash ?? 0),
-      handover_received: round2(received),
-    })
+    .insert({ ...base, attendant_ids: att.ids, attendant_names: att.names })
     .select("id")
     .single();
+  // 0018 migration ажиллаагүй бол түгээгчгүйгээр нээнэ
+  if (missingColumn(error)) ({ data: shift, error } = await db.from("station_shifts").insert(base).select("id").single());
   if (error || !shift) {
     return { ok: false, message: error?.code === "23505" ? "Энэ станцад нээлттэй ээлж аль хэдийн байна." : "Ээлж нээж чадсангүй." };
   }
@@ -94,7 +110,18 @@ export async function addReceipt(_prev: StationState, f: FormData): Promise<Stat
   const { data: tank } = await db.from("station_tanks").select("id").eq("id", tankId).eq("branch_id", branchId).maybeSingle();
   if (!tank) return { ok: false, message: "Саваа сонгоно уу." };
   const { data: open } = await db.from("station_shifts").select("id").eq("branch_id", branchId).eq("status", "open").maybeSingle();
-  const { error } = await db.from("fuel_receipts").insert({
+  // Хувийн жин эсвэл кг-ын аль нэг (нөгөөг нь бодно)
+  let sg: number | null;
+  let kg: number | null;
+  if (String(f.get("src")) === "kg") {
+    kg = num(f, "mass_kg");
+    sg = kg != null ? Math.round((kg / liters) * 10000) / 10000 : null;
+  } else {
+    sg = num(f, "sg");
+    kg = sg != null ? Math.round(liters * sg) : null;
+  }
+  if (sg == null || sg < 0.6 || sg > 1.1) return { ok: false, message: "Хувийн жин (0.6–1.1) эсвэл кг-аа зөв оруулна уу." };
+  const base = {
     organization_id: emp.organization_id,
     branch_id: branchId,
     tank_id: tankId,
@@ -103,10 +130,12 @@ export async function addReceipt(_prev: StationState, f: FormData): Promise<Stat
     doc_no: String(f.get("doc_no") ?? "").trim().slice(0, 100) || null,
     supplier: String(f.get("supplier") ?? "").trim().slice(0, 100) || null,
     received_by: emp.id,
-  });
+  };
+  let { error } = await db.from("fuel_receipts").insert({ ...base, sg, mass_kg: kg, temp_c: num(f, "temp_c") });
+  if (missingColumn(error)) ({ error } = await db.from("fuel_receipts").insert(base));
   if (error) return { ok: false, message: "Хадгалж чадсангүй." };
   revalidatePath(stationPath(branchId));
-  return { ok: true, message: `${round3(liters)} литр хүлээн авснаа бүртгэлээ.` };
+  return { ok: true, message: `${round3(liters).toLocaleString("en-US")} л · ${(kg ?? 0).toLocaleString("en-US")} кг хүлээн авснаа бүртгэлээ.` };
 }
 
 // ---------------- Ээлж хаах ----------------
@@ -294,26 +323,27 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
   }
 
   // 3) Ээлж хаах (өөр хүн зэрэг хаасан бол цуцална)
-  const { data: closed } = await db
-    .from("station_shifts")
-    .update({
-      status: "closed",
-      closed_by: emp.id,
-      closed_at: closedAt,
-      sales_liters: totals.liters,
-      sales_amount: totals.amount,
-      pay_cash: pay.cash,
-      pay_card: pay.card,
-      pay_coupon: pay.coupon,
-      pay_credit: pay.credit,
-      difference: cashDiff,
-      cash_due: payTotals.cash,
-      handover_cash: round2(handover),
-      note: String(f.get("note") ?? "").trim().slice(0, 1000) || null,
-    })
-    .eq("id", shift.id)
-    .eq("status", "open")
-    .select("id");
+  const closeAtt = await pickAttendants(f, emp.organization_id);
+  const closeUpdate = {
+    status: "closed",
+    closed_by: emp.id,
+    closed_at: closedAt,
+    sales_liters: totals.liters,
+    sales_amount: totals.amount,
+    pay_cash: pay.cash,
+    pay_card: pay.card,
+    pay_coupon: pay.coupon,
+    pay_credit: pay.credit,
+    difference: cashDiff,
+    cash_due: payTotals.cash,
+    handover_cash: round2(handover),
+    note: String(f.get("note") ?? "").trim().slice(0, 1000) || null,
+  };
+  const closeQ = (row: Record<string, unknown>) => db.from("station_shifts").update(row).eq("id", shift.id).eq("status", "open").select("id");
+  let { data: closed, error: cErr } = await closeQ(
+    closeAtt.ids.length ? { ...closeUpdate, attendant_ids: closeAtt.ids, attendant_names: closeAtt.names } : closeUpdate,
+  );
+  if (missingColumn(cErr)) ({ data: closed, error: cErr } = await closeQ(closeUpdate));
   if (!closed?.length) {
     await undoMeasures();
     if (payRows?.length) await db.from("shift_pays").delete().in("id", payRows.map((x) => x.id));

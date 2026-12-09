@@ -162,6 +162,9 @@ export type StationShift = {
   /** Ээлж хаах маягтын түр хадгалалт (0017) */
   close_draft?: Record<string, Record<string, string> | string> | null;
   close_draft_at?: string | null;
+  /** Ээлжинд гарсан түгээгчид (0018) */
+  attendant_ids?: string[] | null;
+  attendant_names?: string[] | null;
   difference: number | null;
   handover_cash: number | null;
   note: string | null;
@@ -188,4 +191,7 @@ export type FuelReceipt = {
   supplier: string | null;
   received_by: string;
   received_at: string;
+  sg?: number | null;
+  mass_kg?: number | null;
+  temp_c?: number | null;
 };

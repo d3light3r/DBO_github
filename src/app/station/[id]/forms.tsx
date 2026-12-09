@@ -107,6 +107,35 @@ function NozzleHead({ start, end }: { start: string; end: string }) {
   );
 }
 
+export type StaffView = { id: string; name: string };
+
+/** Ээлжинд гарсан түгээгчид: товчоор сонгоно (сонгосон нь «attendants» нэрээр илгээгдэнэ) */
+function StaffPicker({ staff, value, onChange, title }: { staff: StaffView[]; value: string[]; onChange: (v: string[]) => void; title: string }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-sm font-medium">{title}</p>
+      <div className="flex flex-wrap gap-2">
+        {staff.map((p) => {
+          const on = value.includes(p.id);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => onChange(on ? value.filter((x) => x !== p.id) : [...value, p.id])}
+              className={`rounded-full border px-3.5 py-1.5 text-sm ${on ? "border-blue-600 bg-blue-600 text-white" : "border-gray-300 bg-white text-gray-700"}`}
+            >
+              {on && "✓ "}
+              {p.name}
+            </button>
+          );
+        })}
+      </div>
+      {value.map((id) => <input key={id} type="hidden" name="attendants" value={id} />)}
+      {value.length === 0 && <p className="text-xs text-amber-600">Ээлжинд гарч буй түгээгчдээ сонгоно уу (ж: 2 хүн).</p>}
+    </div>
+  );
+}
+
 // ---------------- Ээлж нээх ----------------
 export function OpenShiftForm({
   stationId,
@@ -114,14 +143,19 @@ export function OpenShiftForm({
   lastEnd,
   handoverExpected,
   tanks = [],
+  staff = [],
+  defaultAttendants = [],
 }: {
   stationId: string;
   nozzles: NozzleView[];
   tanks?: TankView[];
   lastEnd: Record<string, number>;
   handoverExpected: number;
+  staff?: StaffView[];
+  defaultAttendants?: string[];
 }) {
   const [state, action, pending] = useActionState(openShift, null);
+  const [att, setAtt] = useState<string[]>(defaultAttendants);
   const [received, setReceived] = useState("");
   const r = parse(received);
   const handoverDiff = r == null ? null : round2(r - handoverExpected);
@@ -130,6 +164,8 @@ export function OpenShiftForm({
     <form action={action} className="card space-y-4">
       <input type="hidden" name="station_id" value={stationId} />
       <h2 className="font-semibold">Ээлж нээх</h2>
+
+      <StaffPicker staff={staff} value={att} onChange={setAtt} title="👥 Ээлжинд гарах түгээгчид" />
 
       <div className="space-y-1">
         <p className="text-sm font-medium">1. Тоолуурын эхлэх заалт</p>
@@ -168,23 +204,88 @@ export function OpenShiftForm({
 
 // ---------------- Түлш хүлээн авах ----------------
 export function ReceiptForm({ stationId, tanks }: { stationId: string; tanks: TankView[] }) {
-  const [state, action, pending] = useActionState(addReceipt, null);
+  const [liters, setLiters] = useState("");
+  const [sgIn, setSgIn] = useState("");
+  const [kgIn, setKgIn] = useState("");
+  const [src, setSrc] = useState<"sg" | "kg">("sg");
+  const [state, action, pending] = useActionState(async (prev: StationState, fd: FormData) => {
+    const r = await addReceipt(prev, fd);
+    if (r?.ok) {
+      setLiters("");
+      setSgIn("");
+      setKgIn("");
+      setSrc("sg");
+    }
+    return r;
+  }, null);
+  // Хувийн жин ↔ кг: сүүлд бичсэнийг нь эх болгож нөгөөг бодно
+  const L = parse(liters);
+  const sg = src === "sg" ? parse(sgIn) : L && parse(kgIn) != null ? Math.round((parse(kgIn)! / L) * 10000) / 10000 : null;
+  const kg = src === "kg" ? parse(kgIn) : L != null && sg != null ? Math.round(L * sg) : null;
+  const badSg = sg != null && (sg < 0.6 || sg > 1.1);
+  const cls = "input py-1.5 text-right tabular-nums";
   return (
-    <form action={action} className="space-y-2">
+    <form action={action} className="space-y-2 sm:max-w-[40rem]">
       <input type="hidden" name="station_id" value={stationId} />
-      <select name="tank_id" className="input" required defaultValue="">
-        <option value="" disabled>Сав сонгох</option>
-        {tanks.map((t) => (
-          <option key={t.id} value={t.id}>{t.name} · {t.fuelName}</option>
-        ))}
-      </select>
-      <div className="grid grid-cols-2 gap-2">
-        <NumInput name="liters" placeholder="Литр" required />
-        <input name="doc_no" className="input" placeholder="Падааны №" />
+      <input type="hidden" name="src" value={src} />
+      <label className="block space-y-0.5 text-[11px] text-gray-500">
+        <span>Сав</span>
+        <select name="tank_id" className="input py-1.5 text-sm" required defaultValue="">
+          <option value="" disabled>Сав сонгох</option>
+          {tanks.map((t) => (
+            <option key={t.id} value={t.id}>{t.name} · {t.fuelName}</option>
+          ))}
+        </select>
+      </label>
+      <div className="grid grid-cols-2 gap-2 text-[11px] text-gray-500 sm:grid-cols-4">
+        <label className="space-y-0.5">
+          <span>Литр</span>
+          <NumInput name="liters" value={liters} onChange={(e) => setLiters(e.target.value)} placeholder="3,000" required className={cls} />
+        </label>
+        <label className="space-y-0.5">
+          <span>Хувийн жин {src === "kg" && sg != null && <i className="text-gray-400">(бодсон)</i>}</span>
+          <NumInput
+            name="sg"
+            value={src === "sg" ? sgIn : sg != null ? String(sg) : ""}
+            onChange={(e) => {
+              setSgIn(e.target.value);
+              setSrc("sg");
+            }}
+            placeholder="0.845"
+            className={`${cls} ${badSg ? "border-brand" : ""} ${src === "kg" ? "bg-gray-50" : ""}`}
+          />
+        </label>
+        <label className="space-y-0.5">
+          <span>Кг {src === "sg" && kg != null && <i className="text-gray-400">(бодсон)</i>}</span>
+          <NumInput
+            name="mass_kg"
+            value={src === "kg" ? kgIn : kg != null ? String(kg) : ""}
+            onChange={(e) => {
+              setKgIn(e.target.value);
+              setSrc("kg");
+            }}
+            placeholder="2,535"
+            className={`${cls} ${src === "sg" ? "bg-gray-50" : ""}`}
+          />
+        </label>
+        <label className="space-y-0.5">
+          <span>Темп (°C)</span>
+          <NumInput name="temp_c" placeholder="10" className={cls} />
+        </label>
       </div>
-      <input name="supplier" className="input" placeholder="Нийлүүлэгч" />
+      <div className="grid grid-cols-2 gap-2 text-[11px] text-gray-500">
+        <label className="space-y-0.5">
+          <span>Падааны №</span>
+          <input name="doc_no" className="input py-1.5 text-sm" placeholder="№" />
+        </label>
+        <label className="space-y-0.5">
+          <span>Нийлүүлэгч</span>
+          <input name="supplier" className="input py-1.5 text-sm" placeholder="Нийлүүлэгч" />
+        </label>
+      </div>
+      {badSg && <p className="text-xs text-brand">Хувийн жин 0.6–1.1 хооронд байх ёстой</p>}
       <Message state={state} />
-      <button className="btn-ghost w-full" disabled={pending}>{pending ? "Хадгалж байна..." : "Хүлээн авснаа бүртгэх"}</button>
+      <button className="btn-primary px-4 py-2 text-sm" disabled={pending}>{pending ? "Хадгалж байна..." : "Хүлээн авснаа бүртгэх"}</button>
     </form>
   );
 }
@@ -199,6 +300,8 @@ export function CloseShiftForm({
   talonAmount = 0,
   draft,
   draftAt,
+  staff = [],
+  attendants = [],
 }: {
   stationId: string;
   nozzles: NozzleView[];
@@ -211,6 +314,9 @@ export function CloseShiftForm({
   /** Түр хадгалсан ноорог */
   draft?: CloseDraft | null;
   draftAt?: string | null;
+  staff?: StaffView[];
+  /** Ээлж нээхдээ сонгосон түгээгчид */
+  attendants?: string[];
 }) {
   const [state, action, pending] = useActionState(closeShift, null);
   const obj = (k: string) => (draft && typeof draft[k] === "object" ? (draft[k] as Record<string, string>) : {});
@@ -221,6 +327,7 @@ export function CloseShiftForm({
   const [counted, setCounted] = useState(str("counted"));
   const [handover, setHandover] = useState(str("handover"));
   const [note, setNote] = useState(str("note"));
+  const [att, setAtt] = useState<string[]>(str("att") ? str("att").split(",") : attendants);
 
   // ---- Түр хадгалах ----
   const [saving, startSave] = useTransition();
@@ -235,7 +342,7 @@ export function CloseShiftForm({
     startSave(async () => {
       const fd = new FormData();
       fd.set("station_id", stationId);
-      fd.set("draft", JSON.stringify({ ends, dip, pay, counted, handover, note }));
+      fd.set("draft", JSON.stringify({ ends, dip, pay, counted, handover, note, att: att.join(",") }));
       const r = await saveCloseDraft(fd);
       if (r?.ok) {
         setSavedAt(r.message);
@@ -517,6 +624,7 @@ export function CloseShiftForm({
 
       <div className="space-y-2">
         <p className="text-sm font-medium">{tanks.length > 0 ? "4" : "3"}. Ээлж хүлээлцэх</p>
+        <StaffPicker staff={staff} value={att} onChange={touch(setAtt)} title="👥 Ээлжинд гарсан түгээгчид" />
         <label className={FIELD}>
           <span>Дараагийн ээлжид үлдээх бэлэн мөнгө</span>
           <NumInput name="handover_cash" value={handover} onChange={(e) => touch(setHandover)(e.target.value)} placeholder="0" required />
