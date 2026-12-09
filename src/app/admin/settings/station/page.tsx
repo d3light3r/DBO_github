@@ -10,7 +10,6 @@ import { PAY_CALC_LABELS, PAY_KIND_LABELS } from "@/lib/measure-calc";
 type PayRow = { id: string; branch_id: string | null; name: string; kind: string; face_value: number; calc: string; per_product: boolean; sort: number; is_active: boolean };
 type Hist = { id: string; fuel_type_id: string; branch_id: string | null; old_price: number | null; new_price: number; effective_at: string; note: string | null; employee: { full_name: string } | null };
 
-const row = "grid items-center gap-2 border-b border-gray-100 py-2 last:border-0";
 /** datetime-local-ийн утга Улаанбаатарын цагаар */
 const nowUB = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 16);
 
@@ -267,40 +266,66 @@ export default async function StationConfigPage({ searchParams }: { searchParams
           </section>
 
           {/* ---------- Хошуу ---------- */}
-          <section className="card space-y-1">
+          <section className="card space-y-2">
             <h2 className="font-semibold">⛽ {station.name} · Хошуу (тоолуур)</h2>
-            {nozzles.map((n) => (
-              <div key={n.id} className={`${row} md:grid-cols-[1fr_auto]`}>
-                <form action={saveNozzle} className={`grid grid-cols-2 items-center gap-2 md:grid-cols-[1fr_14rem_auto_auto] ${n.is_active ? "" : "opacity-60"}`}>
-                  <input type="hidden" name="station_id" value={station.id} />
-                  <input type="hidden" name="id" value={n.id} />
-                  <input name="name" defaultValue={n.name} className="input py-1" required />
-                  <select name="tank_id" defaultValue={n.tank_id} className="input py-1">
-                    {tanks.map((t) => <option key={t.id} value={t.id}>{tankLabel(t)}</option>)}
-                  </select>
-                  <label className="flex items-center gap-1 text-xs"><input type="checkbox" name="is_active" defaultChecked={n.is_active} className="accent-brand" />Идэвхтэй</label>
-                  <button className="btn-ghost px-2 py-1 text-xs">Хадгалах</button>
-                </form>
-                <form action={removeNozzle}>
-                  <input type="hidden" name="station_id" value={station.id} />
-                  <input type="hidden" name="id" value={n.id} />
-                  <ConfirmButton message={`«${n.name}» хошууг хасах уу? Түүхтэй бол идэвхгүй болгоно.`}>Хасах</ConfirmButton>
-                </form>
-              </div>
-            ))}
-            {nozzles.length === 0 && <p className="py-2 text-sm text-gray-400">Хошуу алга.</p>}
-            {tanks.length > 0 && (
-              <form action={saveNozzle} className="grid grid-cols-2 items-center gap-2 border-t border-gray-100 pt-3 md:grid-cols-[1fr_14rem_auto]">
-                <input type="hidden" name="station_id" value={station.id} />
-                <input name="name" className="input py-1" placeholder="Хошуу-1" required />
-                <select name="tank_id" className="input py-1" required defaultValue="">
-                  <option value="" disabled>Аль савнаас</option>
-                  {tanks.filter((t) => t.is_active).map((t) => <option key={t.id} value={t.id}>{tankLabel(t)}</option>)}
-                </select>
-                <button className="btn-primary px-3 py-1 text-xs">Хошуу нэмэх</button>
-              </form>
-            )}
-            <p className="pt-2 text-xs text-gray-400">
+            <p className="text-xs text-gray-500">Хошуу бүрийг аль савнаас татдагтай нь холбоно. Хошууны зарлага тэр савны үлдэгдлээс хасагдана.</p>
+            <div className="overflow-x-auto">
+              <table className="text-sm">
+                <thead className="text-left text-xs text-gray-400">
+                  <tr>
+                    <th className="pb-1 pr-2 font-normal">Хошуу</th>
+                    <th className="pb-1 pr-2 font-normal">Аль савнаас</th>
+                    <th colSpan={3} />
+                  </tr>
+                </thead>
+                <tbody>
+                  {nozzles.map((n) => (
+                    <tr key={n.id} className={`border-t border-gray-100 ${n.is_active ? "" : "opacity-60"}`}>
+                      <td className="py-1.5 pr-2">
+                        <form id={`nz-${n.id}`} action={saveNozzle}>
+                          <input type="hidden" name="station_id" value={station.id} />
+                          <input type="hidden" name="id" value={n.id} />
+                        </form>
+                        <input form={`nz-${n.id}`} name="name" defaultValue={n.name} required className="input w-24 py-1 text-center" />
+                      </td>
+                      <td className="pr-2">
+                        <select form={`nz-${n.id}`} name="tank_id" defaultValue={n.tank_id} className="input w-56 py-1">
+                          {tanks.map((t) => <option key={t.id} value={t.id}>{tankLabel(t)}</option>)}
+                        </select>
+                      </td>
+                      <td className="pr-3">
+                        <label className="flex items-center gap-1 text-xs"><input form={`nz-${n.id}`} type="checkbox" name="is_active" defaultChecked={n.is_active} className="accent-brand" />Идэвхтэй</label>
+                      </td>
+                      <td className="pr-3"><button form={`nz-${n.id}`} className="btn-ghost px-2 py-1 text-xs">Хадгалах</button></td>
+                      <td>
+                        <form action={removeNozzle}>
+                          <input type="hidden" name="station_id" value={station.id} />
+                          <input type="hidden" name="id" value={n.id} />
+                          <ConfirmButton message={`«${n.name}» хошууг хасах уу? Түүхтэй бол идэвхгүй болгоно.`}>Хасах</ConfirmButton>
+                        </form>
+                      </td>
+                    </tr>
+                  ))}
+                  {tanks.length > 0 && (
+                    <tr className="border-t border-gray-200">
+                      <td className="py-2 pr-2">
+                        <form id="nz-new" action={saveNozzle}><input type="hidden" name="station_id" value={station.id} /></form>
+                        <input form="nz-new" name="name" required className="input w-24 py-1 text-center" placeholder={String(nozzles.length + 1)} />
+                      </td>
+                      <td className="pr-2">
+                        <select form="nz-new" name="tank_id" required defaultValue="" className="input w-56 py-1">
+                          <option value="" disabled>Аль савнаас</option>
+                          {tanks.filter((t) => t.is_active).map((t) => <option key={t.id} value={t.id}>{tankLabel(t)}</option>)}
+                        </select>
+                      </td>
+                      <td colSpan={3}><button form="nz-new" className="btn-primary px-3 py-1 text-xs">Хошуу нэмэх</button></td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {nozzles.length === 0 && <p className="text-sm text-gray-400">Хошуу алга.</p>}
+            <p className="text-xs text-gray-400">
               Түүхгүй сав, хошууг «Хасах» дарахад бүр устгана. Тайлан, ээлжид бүртгэгдсэн бол хуучин тайланг эвдэхгүйн тулд идэвхгүй болгоно.
             </p>
           </section>
