@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { addReceipt, closeShift, openShift, saveCloseDraft, type CloseDraft, type StationState } from "./shift-actions";
 import { fmtLiters, fmtMoney, readingSales, round2, shiftTotals } from "@/lib/station-calc";
 import { litersAtHeight, type CalPoint } from "@/lib/measure-calc";
@@ -295,6 +295,7 @@ export function ReceiptForm({ stationId, tanks }: { stationId: string; tanks: Ta
 // ---------------- Ээлж хаах ----------------
 export function CloseShiftForm({
   stationId,
+  shiftId,
   nozzles,
   starts,
   tanks,
@@ -306,6 +307,8 @@ export function CloseShiftForm({
   attendants = [],
 }: {
   stationId: string;
+  /** Нээлттэй ээлжийн id (төхөөрөмж дээрх нөөц хуулбарын түлхүүр) */
+  shiftId: string;
   nozzles: NozzleView[];
   starts: Record<string, number>;
   tanks: TankView[];
@@ -340,24 +343,80 @@ export function CloseShiftForm({
     fn(v);
     setDirty(true);
   };
+  const snapshot = () => ({ ends, dip, pay, counted, handover, note, att: att.join(",") });
   const saveDraft = (section: number) =>
     startSave(async () => {
       const fd = new FormData();
       fd.set("station_id", stationId);
-      fd.set("draft", JSON.stringify({ ends, dip, pay, counted, handover, note, att: att.join(",") }));
-      const r = await saveCloseDraft(fd);
+      fd.set("draft", JSON.stringify(snapshot()));
+      // Сүлжээ гацвал товч «Хадгалж байна...» дээр үүрд үлдэхгүй: 20 секундэд хариу ирэхгүй бол алдаа
+      const timeout = new Promise<null>((res) => setTimeout(() => res(null), 20_000));
+      const r = await Promise.race([saveCloseDraft(fd).catch(() => null), timeout]);
       if (r?.ok) {
         setSavedAt(r.message);
         setDirty(false);
         setSaveMsg({ section, ok: true, text: "Хадгаллаа" });
-      } else setSaveMsg({ section, ok: false, text: r?.message ?? "Хадгалж чадсангүй" });
+      } else
+        setSaveMsg({
+          section,
+          ok: false,
+          text: r?.message ?? "Сервертэй холбогдож чадсангүй — дахин дарна уу (бичсэн тоо энэ төхөөрөмж дээр хадгалагдсан)",
+        });
     });
+
+  // ---- Төхөөрөмж дээрх нөөц хуулбар (localStorage): refresh хийсэн ч бичсэн тоо алга болохгүй ----
+  const localKey = `shts-close:${shiftId}`;
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    try {
+      const raw = localStorage.getItem(localKey);
+      if (!raw) return;
+      const local = JSON.parse(raw) as { at: string; d: CloseDraft };
+      // Серверийн ноорогоос шинэ бол л сэргээнэ
+      if (draftAt && local.at <= draftAt) return;
+      const o = (k: string) => (local.d[k] && typeof local.d[k] === "object" ? (local.d[k] as Record<string, string>) : {});
+      const s = (k: string) => (typeof local.d[k] === "string" ? (local.d[k] as string) : "");
+      /* eslint-disable react-hooks/set-state-in-effect -- нэг удаагийн сэргээлт (SSR-д localStorage байхгүй) */
+      setEnds(o("ends"));
+      setDip(o("dip"));
+      setPay(o("pay"));
+      setCounted(s("counted"));
+      setHandover(s("handover"));
+      setNote(s("note"));
+      if (s("att")) setAtt(s("att").split(","));
+      setDirty(true);
+      /* eslint-enable react-hooks/set-state-in-effect */
+    } catch {
+      // эвдэрсэн нөөц — үл тооно
+    }
+  }, [localKey, draftAt]);
+  useEffect(() => {
+    if (!dirty) return;
+    try {
+      localStorage.setItem(localKey, JSON.stringify({ at: new Date().toISOString(), d: { ends, dip, pay, counted, handover, note, att: att.join(",") } }));
+    } catch {
+      // хадгалах зай дүүрсэн г.м.
+    }
+  }, [dirty, localKey, ends, dip, pay, counted, handover, note, att]);
+  // Ээлж амжилттай хаагдвал нөөцийг устгана
+  useEffect(() => {
+    if (state?.ok) localStorage.removeItem(localKey);
+  }, [state, localKey]);
+  // Хадгалаагүй өөрчлөлттэй үед хуудсаа хаах/refresh хийхэд анхааруулна
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
   const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("mn-MN", { hour: "2-digit", minute: "2-digit" });
   const draftBar = (section: number) => (
     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-dashed border-gray-200 pt-2 text-xs">
       {saveMsg?.section === section && <span className={saveMsg.ok ? "text-emerald-600" : "text-brand"}>{saveMsg.text}</span>}
       {savedAt && !(saveMsg?.section === section) && <span className="text-gray-400">Сүүлд хадгалсан {hhmm(savedAt)}</span>}
-      {dirty && <span className="text-amber-600">● хадгалаагүй өөрчлөлттэй</span>}
+      {dirty && <span className="text-amber-600" title="Энэ төхөөрөмж дээр нөөцлөгдсөн. Бусад төхөөрөмжөөс харахын тулд «Түр хадгалах» дарна.">● серверт хадгалаагүй (энэ төхөөрөмжид нөөцтэй)</span>}
       <button type="button" onClick={() => saveDraft(section)} disabled={saving} className="btn-ghost px-3 py-1 text-xs">
         {saving ? "Хадгалж байна..." : "💾 Түр хадгалах"}
       </button>

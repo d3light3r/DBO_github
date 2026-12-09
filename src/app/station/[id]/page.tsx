@@ -109,7 +109,7 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
               </ul>
             )}
           </section>
-          <CloseShiftForm stationId={station.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} draft={open.close_draft ?? null} draftAt={open.close_draft_at ?? null} staff={staff} attendants={open.attendant_ids ?? []} />
+          <CloseShiftForm stationId={station.id} shiftId={open.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} draft={open.close_draft ?? null} draftAt={open.close_draft_at ?? null} staff={staff} attendants={open.attendant_ids ?? []} />
         </>
       ) : (
         <OpenShiftForm stationId={station.id} nozzles={nozzleViews} tanks={tankViews} staff={staff} defaultAttendants={[emp.id]} lastEnd={lastEnd} handoverExpected={Number(lastClosed?.handover_cash ?? 0)} />
