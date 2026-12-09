@@ -33,6 +33,8 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
     fuelName: s.tank.fuel.name,
     book: s.book,
     calibration: cal.get(s.tank.id) ?? [],
+    prevSg: s.lastMeasured?.sg ?? null,
+    prevL: s.lastMeasured?.liters ?? null,
   }));
 
   // Нээлттэй ээлжийн мэдээлэл

@@ -177,7 +177,7 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
 
   // Савны хэмжилт заавал (Excel-тэй адил): таблицтай саванд өндөр (см) → литр, хувийн жин → кг
   const cal = await loadCalibration(tanks.map((t) => t.id));
-  type Measure = { tank_id: string; liters: number; height_cm: number | null; sg: number; temp_c: number | null; mass_kg: number };
+  type Measure = { tank_id: string; liters: number; height_cm: number | null; sg: number | null; temp_c: number | null; mass_kg: number };
   const measures: Measure[] = [];
   for (const t of tanks) {
     const label = `${t.name} (${t.fuel.name})`;
@@ -193,10 +193,21 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
       liters = num(f, `tank_${t.id}`);
       if (liters == null || liters < 0) return { ok: false, message: `${label}: савны хэмжилтээ (литр) оруулна уу.` };
     }
-    const sg = num(f, `tank_sg_${t.id}`);
-    if (sg == null || sg < 0.6 || sg > 1.1) return { ok: false, message: `${label}: хувийн жин 0.6–1.1 хооронд (ж: 0.842).` };
+    // Хувийн жин эсвэл кг-ын аль нэгийг бичнэ — нөгөөг нь бодно (кг = литр × хувийн жин)
+    let sg: number | null;
+    let kg: number | null;
+    if (String(f.get(`tank_src_${t.id}`)) === "kg") {
+      kg = num(f, `tank_kg_${t.id}`);
+      if (kg == null || kg < 0) return { ok: false, message: `${label}: кг эсвэл хувийн жингээ оруулна уу.` };
+      sg = liters > 0 ? Math.round((kg / liters) * 10000) / 10000 : null;
+      if (sg == null && kg > 0) return { ok: false, message: `${label}: литр 0 үед кг бичих боломжгүй.` };
+    } else {
+      sg = num(f, `tank_sg_${t.id}`);
+      kg = sg != null ? Math.round(liters * sg) : null;
+    }
+    if (liters > 0 && (sg == null || sg < 0.6 || sg > 1.1)) return { ok: false, message: `${label}: хувийн жин 0.6–1.1 хооронд байх ёстой (ж: 0.842). Кг-аа шалгана уу.` };
     const temp = num(f, `tank_t_${t.id}`);
-    measures.push({ tank_id: t.id, liters: round3(liters), height_cm: height, sg, temp_c: temp, mass_kg: Math.round(liters * sg) });
+    measures.push({ tank_id: t.id, liters: round3(liters), height_cm: height, sg, temp_c: temp, mass_kg: kg ?? 0 });
   }
 
   const totals = shiftTotals(updates, { cash: 0, card: 0, coupon: 0, credit: 0 });

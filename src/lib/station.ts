@@ -57,7 +57,7 @@ export async function lastReadings(branchId: string): Promise<Map<string, number
 
 export type TankStatus = {
   tank: TankInfo;
-  lastMeasured: { liters: number; at: string } | null;
+  lastMeasured: { liters: number; at: string; sg: number | null } | null;
   book: number; // дансны үлдэгдэл одоогийн байдлаар
 };
 
@@ -67,11 +67,12 @@ export async function tankStatuses(branchId: string, tanks: TankInfo[]): Promise
   const db = createAdminClient();
   const ids = tanks.map((t) => t.id);
   // Сав бүрийн сүүлийн хэмжилт
-  const lastMeas = new Map<string, { liters: number; at: string }>();
+  const lastMeas = new Map<string, { liters: number; at: string; sg: number | null }>();
   await Promise.all(
     ids.map(async (id) => {
-      const { data } = await db.from("tank_measurements").select("liters, measured_at").eq("tank_id", id).order("measured_at", { ascending: false }).limit(1).maybeSingle();
-      if (data) lastMeas.set(id, { liters: Number(data.liters), at: data.measured_at });
+      // «*» — 0015-аас өмнөх бааз дээр sg багана байхгүй ч алдаа гарахгүй
+      const { data } = await db.from("tank_measurements").select("*").eq("tank_id", id).order("measured_at", { ascending: false }).limit(1).maybeSingle();
+      if (data) lastMeas.set(id, { liters: Number(data.liters), at: data.measured_at, sg: data.sg != null ? Number(data.sg) : null });
     }),
   );
   // Бүх сав хэмжигдсэн бол хамгийн эртний хэмжилтээс хойших өгөгдлийг л татна
