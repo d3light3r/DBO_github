@@ -161,7 +161,7 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
     }
   }
   const counted = num(f, "pay_cash");
-  if (counted == null || counted < 0) return { ok: false, message: "Тоолсон бэлэн мөнгөө оруулна уу (байхгүй бол 0)." };
+  if (counted == null || counted < 0) return { ok: false, message: "Тушаасан бэлэн мөнгөө оруулна уу (байхгүй бол 0)." };
   const payTotals = dailyTotals(channels, products, payIn, round2(counted));
   const chById = new Map(channels.map((c) => [c.id, c]));
   const sumKind = (kind: string) =>
@@ -328,4 +328,39 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
         ? `Бэлэн мөнгөний дутагдал: ${Math.abs(cashDiff).toLocaleString("en-US")}₮.`
         : `Бэлэн мөнгөний илүүдэл: ${cashDiff.toLocaleString("en-US")}₮.`;
   return { ok: true, message: `Ээлж хаагдлаа. Борлуулалт ${totals.amount.toLocaleString("en-US")}₮ (${totals.liters}л). ${diff}` };
+}
+
+// ---------------- Ээлж хаах: түр хадгалах (ноорог) ----------------
+export type CloseDraft = Record<string, Record<string, string> | string>;
+
+/** Нээлттэй ээлжийн хаалтын маягтыг түр хадгална (station_shifts.close_draft). */
+export async function saveCloseDraft(f: FormData): Promise<StationState> {
+  const ctx = await requireStation(f);
+  if ("error" in ctx) return { ok: false, message: ctx.error };
+  const raw = String(f.get("draft") ?? "");
+  if (raw.length > 100_000) return { ok: false, message: "Хэт их өгөгдөл." };
+  let draft: CloseDraft;
+  try {
+    draft = JSON.parse(raw) as CloseDraft;
+  } catch {
+    return { ok: false, message: "Буруу өгөгдөл." };
+  }
+  // Зөвхөн текст утгууд (эсвэл текстийн map) — бусдыг хаяна
+  const clean: CloseDraft = {};
+  for (const [k, v] of Object.entries(draft ?? {})) {
+    if (typeof v === "string") clean[k] = v.slice(0, 2000);
+    else if (v && typeof v === "object")
+      clean[k] = Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === "string").map(([a, x]) => [a.slice(0, 200), String(x).slice(0, 50)]));
+  }
+  const db = createAdminClient();
+  const at = new Date().toISOString();
+  const { data, error } = await db
+    .from("station_shifts")
+    .update({ close_draft: clean, close_draft_at: at })
+    .eq("branch_id", ctx.branchId)
+    .eq("status", "open")
+    .select("id");
+  if (error) return { ok: false, message: /column|schema cache/i.test(error.message) ? "Админ: 0017_shift_close_draft.sql migration-ийг ажиллуулна уу." : "Хадгалж чадсангүй." };
+  if (!data?.length) return { ok: false, message: "Нээлттэй ээлж алга." };
+  return { ok: true, message: at };
 }

@@ -102,7 +102,7 @@ export default async function ShiftDetail({
                   </div>
                 ))}
                 {s.cash_due != null && <><dt className="border-t border-gray-100 pt-1 text-gray-500">Байх ёстой бэлэн</dt><dd className="border-t border-gray-100 pt-1 text-right tabular-nums">{fmtMoney(s.cash_due)}</dd></>}
-                <dt className="text-gray-500">Тоолсон бэлэн</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_cash)}</dd>
+                <dt className="text-gray-500">Тушаасан бэлэн</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_cash)}</dd>
               </>
             ) : (
               <>

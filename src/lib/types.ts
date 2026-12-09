@@ -159,6 +159,9 @@ export type StationShift = {
   pay_credit: number | null;
   /** Тушаах ёстой бэлэн (0016-аас хойш) */
   cash_due?: number | null;
+  /** Ээлж хаах маягтын түр хадгалалт (0017) */
+  close_draft?: Record<string, Record<string, string> | string> | null;
+  close_draft_at?: string | null;
   difference: number | null;
   handover_cash: number | null;
   note: string | null;

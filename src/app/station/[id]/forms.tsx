@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { addReceipt, closeShift, openShift, type StationState } from "./shift-actions";
+import { useActionState, useState, useTransition } from "react";
+import { addReceipt, closeShift, openShift, saveCloseDraft, type CloseDraft, type StationState } from "./shift-actions";
 import { fmtLiters, fmtMoney, readingSales, round2, shiftTotals } from "@/lib/station-calc";
 import { litersAtHeight, type CalPoint } from "@/lib/measure-calc";
 import { dailyTotals, payCell, payKey, type DailyProduct, type PayChannel } from "@/lib/daily-calc";
@@ -30,8 +30,42 @@ function Message({ state }: { state: StationState }) {
   );
 }
 
-function NumInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input inputMode="decimal" autoComplete="off" className="input text-right tabular-nums" {...props} />;
+/** «1872500.5» → «1,872,500.5»: бичих явцад мянгатын таслал (серверт таслалыг хасаж уншина) */
+export function groupNum(raw: string): string {
+  let s = raw.replace(/[^\d.-]/g, "");
+  const neg = s.startsWith("-");
+  s = s.replace(/-/g, "");
+  const dot = s.indexOf(".");
+  const int = (dot < 0 ? s : s.slice(0, dot)).replace(/^0+(?=\d)/, "");
+  const dec = dot < 0 ? null : s.slice(dot + 1).replace(/\./g, "");
+  return (neg ? "-" : "") + int.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (dec != null ? "." + dec : "");
+}
+
+function NumInput({ value, defaultValue, onChange, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      inputMode="decimal"
+      autoComplete="off"
+      className="input text-right tabular-nums"
+      {...props}
+      value={value != null ? groupNum(String(value)) : undefined}
+      defaultValue={defaultValue != null ? groupNum(String(defaultValue)) : undefined}
+      onChange={(e) => {
+        // Таслал нэмэгдэхэд курсор байрандаа үлдэнэ
+        const el = e.target;
+        const caret = el.selectionStart ?? el.value.length;
+        const before = el.value.slice(0, caret).replace(/[^\d.-]/g, "").length;
+        const next = groupNum(el.value);
+        if (next !== el.value) {
+          el.value = next;
+          let i = 0;
+          for (let n = 0; i < next.length && n < before; i++) if (/[\d.-]/.test(next[i])) n++;
+          el.setSelectionRange(i, i);
+        }
+        onChange?.(e);
+      }}
+    />
+  );
 }
 
 /** Шошго + нүд: утсанд хоёр тал, компьютерт ойрхон (хол зайгүй) */
@@ -163,6 +197,8 @@ export function CloseShiftForm({
   tanks,
   channels,
   talonAmount = 0,
+  draft,
+  draftAt,
 }: {
   stationId: string;
   nozzles: NozzleView[];
@@ -172,12 +208,52 @@ export function CloseShiftForm({
   channels: PayChannel[];
   /** Энэ ээлжинд "Талон" хэсгээс оруулсан талоны нийт дүн */
   talonAmount?: number;
+  /** Түр хадгалсан ноорог */
+  draft?: CloseDraft | null;
+  draftAt?: string | null;
 }) {
   const [state, action, pending] = useActionState(closeShift, null);
-  const [ends, setEnds] = useState<Record<string, string>>({});
-  const [dip, setDip] = useState<Record<string, string>>({});
-  const [pay, setPay] = useState<Record<string, string>>({});
-  const [counted, setCounted] = useState("");
+  const obj = (k: string) => (draft && typeof draft[k] === "object" ? (draft[k] as Record<string, string>) : {});
+  const str = (k: string) => (draft && typeof draft[k] === "string" ? (draft[k] as string) : "");
+  const [ends, setEnds] = useState<Record<string, string>>(obj("ends"));
+  const [dip, setDip] = useState<Record<string, string>>(obj("dip"));
+  const [pay, setPay] = useState<Record<string, string>>(obj("pay"));
+  const [counted, setCounted] = useState(str("counted"));
+  const [handover, setHandover] = useState(str("handover"));
+  const [note, setNote] = useState(str("note"));
+
+  // ---- Түр хадгалах ----
+  const [saving, startSave] = useTransition();
+  const [savedAt, setSavedAt] = useState<string | null>(draftAt ?? null);
+  const [saveMsg, setSaveMsg] = useState<{ section: number; ok: boolean; text: string } | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const touch = <T,>(fn: (v: T) => void) => (v: T) => {
+    fn(v);
+    setDirty(true);
+  };
+  const saveDraft = (section: number) =>
+    startSave(async () => {
+      const fd = new FormData();
+      fd.set("station_id", stationId);
+      fd.set("draft", JSON.stringify({ ends, dip, pay, counted, handover, note }));
+      const r = await saveCloseDraft(fd);
+      if (r?.ok) {
+        setSavedAt(r.message);
+        setDirty(false);
+        setSaveMsg({ section, ok: true, text: "Хадгаллаа" });
+      } else setSaveMsg({ section, ok: false, text: r?.message ?? "Хадгалж чадсангүй" });
+    });
+  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("mn-MN", { hour: "2-digit", minute: "2-digit" });
+  const draftBar = (section: number) => (
+    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-dashed border-gray-200 pt-2 text-xs">
+      {saveMsg?.section === section && <span className={saveMsg.ok ? "text-emerald-600" : "text-brand"}>{saveMsg.text}</span>}
+      {savedAt && !(saveMsg?.section === section) && <span className="text-gray-400">Сүүлд хадгалсан {hhmm(savedAt)}</span>}
+      {dirty && <span className="text-amber-600">● хадгалаагүй өөрчлөлттэй</span>}
+      <button type="button" onClick={() => saveDraft(section)} disabled={saving} className="btn-ghost px-3 py-1 text-xs">
+        {saving ? "Хадгалж байна..." : "💾 Түр хадгалах"}
+      </button>
+    </div>
+  );
 
   const rows = nozzles
     .filter((n) => starts[n.id] != null)
@@ -208,7 +284,7 @@ export function CloseShiftForm({
     <NumInput
       name={`pay:${key}`}
       value={pay[key] ?? ""}
-      onChange={(e) => setPay({ ...pay, [key]: e.target.value })}
+      onChange={(e) => touch(setPay)({ ...pay, [key]: e.target.value })}
       placeholder="0"
       className={`input py-1 text-right tabular-nums ${wide ? "w-36" : "w-28"}`}
     />
@@ -238,7 +314,7 @@ export function CloseShiftForm({
                 <NumInput
                   name={`end_${n.id}`}
                   value={ends[n.id] ?? ""}
-                  onChange={(e) => setEnds({ ...ends, [n.id]: e.target.value })}
+                  onChange={(e) => touch(setEnds)({ ...ends, [n.id]: e.target.value })}
                   required
                   className={`input py-1.5 text-right tabular-nums ${bad ? "border-brand" : ""}`}
                 />
@@ -250,6 +326,8 @@ export function CloseShiftForm({
           </div>
         ))}
       </div>
+
+      {draftBar(1)}
 
       <div className="space-y-2">
         <p className="text-sm font-medium">2. Төлбөрийн хэлбэр</p>
@@ -319,8 +397,8 @@ export function CloseShiftForm({
         {pt.plus > 0 && <div className="flex justify-between"><span className="text-gray-500">Нэмэх (тос г.м.)</span><span className="tabular-nums">+ {fmtMoney(pt.plus)}</span></div>}
         <div className="flex justify-between border-t border-gray-200 pt-1 font-semibold"><span>Байх ёстой бэлэн мөнгө</span><span className="tabular-nums">{fmtMoney(pt.cash)}</span></div>
         <label className="flex items-center justify-between gap-2 pt-1">
-          <span>Тоолсон бэлэн мөнгө</span>
-          <NumInput name="pay_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="0" required className="input w-40 py-1 text-right tabular-nums" />
+          <span>Тушаасан бэлэн мөнгө</span>
+          <NumInput name="pay_cash" value={counted} onChange={(e) => touch(setCounted)(e.target.value)} placeholder="0" required className="input w-40 py-1 text-right tabular-nums" />
         </label>
         {cashDiff != null && (
           <div className="flex justify-between border-t border-gray-200 pt-1">
@@ -330,6 +408,8 @@ export function CloseShiftForm({
         )}
         {!allEntered && <p className="text-xs text-gray-400">Бүх заалтыг оруулсны дараа зөрүү зөв харагдана.</p>}
       </div>
+
+      {draftBar(2)}
 
       {tanks.length > 0 && (
         <div className="space-y-2">
@@ -341,7 +421,7 @@ export function CloseShiftForm({
             const hasCal = (t.calibration?.length ?? 0) > 0;
             const k = (x: string) => dip[`${x}:${t.id}`] ?? "";
             const set = (patch: Record<string, string>) =>
-              setDip({ ...dip, ...Object.fromEntries(Object.entries(patch).map(([x, v]) => [`${x}:${t.id}`, v])) });
+              touch(setDip)({ ...dip, ...Object.fromEntries(Object.entries(patch).map(([x, v]) => [`${x}:${t.id}`, v])) });
             const h = parse(k("h"));
             const liters = hasCal ? (h != null ? litersAtHeight(t.calibration!, h) : null) : parse(k("l"));
             const src = k("src") === "kg" ? "kg" : "sg";
@@ -433,13 +513,16 @@ export function CloseShiftForm({
         </div>
       )}
 
+      {tanks.length > 0 && draftBar(3)}
+
       <div className="space-y-2">
         <p className="text-sm font-medium">{tanks.length > 0 ? "4" : "3"}. Ээлж хүлээлцэх</p>
         <label className={FIELD}>
           <span>Дараагийн ээлжид үлдээх бэлэн мөнгө</span>
-          <NumInput name="handover_cash" placeholder="0" required />
+          <NumInput name="handover_cash" value={handover} onChange={(e) => touch(setHandover)(e.target.value)} placeholder="0" required />
         </label>
-        <textarea name="note" className="input sm:max-w-[27.5rem]" rows={2} placeholder="Тэмдэглэл (зөрүүний шалтгаан г.м.)" maxLength={1000} />
+        <textarea name="note" value={note} onChange={(e) => touch(setNote)(e.target.value)} className="input sm:max-w-[27.5rem]" rows={2} placeholder="Тэмдэглэл (зөрүүний шалтгаан г.м.)" maxLength={1000} />
+        {draftBar(4)}
       </div>
 
       <Message state={state} />
