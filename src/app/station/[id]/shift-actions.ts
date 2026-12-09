@@ -7,6 +7,8 @@ import { stationContext } from "@/lib/station-access";
 import { loadStationSetup, tankStatuses } from "@/lib/station";
 import { round2, round3, shiftTotals, validateReading } from "@/lib/station-calc";
 import type { Employee, ShiftReading, StationShift } from "@/lib/types";
+import { litersAtHeight } from "@/lib/measure-calc";
+import { loadCalibration } from "./measure/data";
 
 export type StationState = { ok: boolean; message: string } | null;
 
@@ -142,12 +144,28 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
   const handover = num(f, "handover_cash");
   if (handover == null || handover < 0) return { ok: false, message: "Дараагийн ээлжид шилжүүлэх бэлэн мөнгөө оруулна уу." };
 
-  // Савны хэмжилт заавал
-  const measures: { tank_id: string; liters: number }[] = [];
+  // Савны хэмжилт заавал (Excel-тэй адил): таблицтай саванд өндөр (см) → литр, хувийн жин → кг
+  const cal = await loadCalibration(tanks.map((t) => t.id));
+  type Measure = { tank_id: string; liters: number; height_cm: number | null; sg: number; temp_c: number | null; mass_kg: number };
+  const measures: Measure[] = [];
   for (const t of tanks) {
-    const v = num(f, `tank_${t.id}`);
-    if (v == null || v < 0) return { ok: false, message: `${t.name} (${t.fuel.name}): савны хэмжилтээ оруулна уу.` };
-    measures.push({ tank_id: t.id, liters: round3(v) });
+    const label = `${t.name} (${t.fuel.name})`;
+    const points = cal.get(t.id) ?? [];
+    let liters: number | null;
+    let height: number | null = null;
+    if (points.length) {
+      height = num(f, `tank_h_${t.id}`);
+      if (height == null || height < 0) return { ok: false, message: `${label}: савны өндрийг (см) оруулна уу.` };
+      liters = litersAtHeight(points, height);
+      if (liters == null) return { ok: false, message: `${label}: ${height} см нь савны таблицаас хэтэрсэн байна.` };
+    } else {
+      liters = num(f, `tank_${t.id}`);
+      if (liters == null || liters < 0) return { ok: false, message: `${label}: савны хэмжилтээ (литр) оруулна уу.` };
+    }
+    const sg = num(f, `tank_sg_${t.id}`);
+    if (sg == null || sg < 0.6 || sg > 1.1) return { ok: false, message: `${label}: хувийн жин 0.6–1.1 хооронд (ж: 0.842).` };
+    const temp = num(f, `tank_t_${t.id}`);
+    measures.push({ tank_id: t.id, liters: round3(liters), height_cm: height, sg, temp_c: temp, mass_kg: Math.round(liters * sg) });
   }
 
   const totals = shiftTotals(updates, pay);
@@ -175,21 +193,28 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
     if (error) return { ok: false, message: "Заалт хадгалж чадсангүй. Дахин оролдоно уу." };
   }
   // 2) Савны хэмжилт
-  const { data: inserted, error: mErr } = await db
-    .from("tank_measurements")
-    .insert(
-      measures.map((m) => ({
-        organization_id: emp.organization_id,
-        branch_id: branchId,
-        tank_id: m.tank_id,
-        shift_id: shift.id,
-        liters: m.liters,
-        book_liters: bookByTank.get(m.tank_id) ?? null,
-        measured_by: emp.id,
-        measured_at: closedAt,
-      })),
-    )
-    .select("id");
+  const baseRows = measures.map((m) => ({
+    organization_id: emp.organization_id,
+    branch_id: branchId,
+    tank_id: m.tank_id,
+    shift_id: shift.id,
+    liters: m.liters,
+    book_liters: bookByTank.get(m.tank_id) ?? null,
+    measured_by: emp.id,
+    measured_at: closedAt,
+  }));
+  const fullRows = baseRows.map((r, i) => ({
+    ...r,
+    height_cm: measures[i].height_cm,
+    sg: measures[i].sg,
+    temp_c: measures[i].temp_c,
+    mass_kg: measures[i].mass_kg,
+  }));
+  let { data: inserted, error: mErr } = await db.from("tank_measurements").insert(fullRows).select("id");
+  // 0015 migration ажиллаагүй (h, p, t, кг багана байхгүй) бол литрээр л хадгална — ээлж хаалт зогсохгүй
+  if (mErr && /column|schema cache/i.test(mErr.message)) {
+    ({ data: inserted, error: mErr } = await db.from("tank_measurements").insert(baseRows).select("id"));
+  }
   if (mErr) return { ok: false, message: "Савны хэмжилт хадгалж чадсангүй." };
 
   // 3) Ээлж хаах (өөр хүн зэрэг хаасан бол цуцална)

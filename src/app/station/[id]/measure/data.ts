@@ -41,6 +41,29 @@ export type DailyContext = {
   existing: { id: string; submitted_at: string; by: string } | null;
 };
 
+/** Савны таблиц (өндөр см → литр). Supabase нэг удаад 1000 мөр буцаадаг тул хуудаслана. */
+export async function loadCalibration(tankIds: string[]): Promise<Map<string, CalPoint[]>> {
+  const db = createAdminClient();
+  const cal = new Map<string, CalPoint[]>();
+  if (!tankIds.length) return cal;
+  for (let from = 0; ; from += 1000) {
+    const { data } = await db
+      .from("tank_calibration")
+      .select("tank_id, height_cm, liters")
+      .in("tank_id", tankIds)
+      .order("tank_id")
+      .order("height_cm")
+      .range(from, from + 999);
+    for (const r of data ?? []) {
+      const list = cal.get(r.tank_id) ?? [];
+      list.push({ h: Number(r.height_cm), l: Number(r.liters) });
+      cal.set(r.tank_id, list);
+    }
+    if (!data || data.length < 1000) break;
+  }
+  return cal;
+}
+
 /**
  * Өдрийн тайлангийн эх өгөгдөл: сав, хошуу, таблиц, өмнөх тайлангийн эцсийн үлдэгдэл
  * (= энэ өдрийн эхний үлдэгдэл), хошуу бүрийн сүүлийн заалт (= эхний заалт).
@@ -49,26 +72,7 @@ export async function loadDailyContext(orgId: string, stationId: string, reportD
   const db = createAdminClient();
   const { tanks, nozzles } = await loadStationSetup(orgId, stationId);
   const tankIds = tanks.map((t) => t.id);
-
-  // Савны таблиц (Supabase нэг удаад 1000 мөр буцаадаг тул хуудаслана)
-  const cal = new Map<string, CalPoint[]>();
-  if (tankIds.length) {
-    for (let from = 0; ; from += 1000) {
-      const { data } = await db
-        .from("tank_calibration")
-        .select("tank_id, height_cm, liters")
-        .in("tank_id", tankIds)
-        .order("tank_id")
-        .order("height_cm")
-        .range(from, from + 999);
-      for (const r of data ?? []) {
-        const list = cal.get(r.tank_id) ?? [];
-        list.push({ h: Number(r.height_cm), l: Number(r.liters) });
-        cal.set(r.tank_id, list);
-      }
-      if (!data || data.length < 1000) break;
-    }
-  }
+  const cal = await loadCalibration(tankIds);
 
   // Өмнөх тайлангууд (энэ огнооноос өмнөх, шинэ нь эхэндээ)
   const [{ data: prevReps }, { data: same }] = await Promise.all([

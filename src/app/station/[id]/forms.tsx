@@ -3,9 +3,10 @@
 import { useActionState, useState } from "react";
 import { addReceipt, closeShift, openShift, type StationState } from "./shift-actions";
 import { fmtLiters, fmtMoney, readingSales, round2, shiftTotals } from "@/lib/station-calc";
+import { litersAtHeight, type CalPoint } from "@/lib/measure-calc";
 
 export type NozzleView = { id: string; name: string; fuelName: string; price: number; tankId: string };
-export type TankView = { id: string; name: string; fuelName: string; book: number };
+export type TankView = { id: string; name: string; fuelName: string; book: number; calibration?: CalPoint[] };
 
 const parse = (v: string) => {
   const n = Number(v.replace(/[\s,]/g, ""));
@@ -161,6 +162,7 @@ export function CloseShiftForm({
 }) {
   const [state, action, pending] = useActionState(closeShift, null);
   const [ends, setEnds] = useState<Record<string, string>>({});
+  const [dip, setDip] = useState<Record<string, string>>({});
   const [pay, setPay] = useState({ pay_cash: "", pay_card: "", pay_coupon: talonAmount ? String(talonAmount) : "", pay_credit: "" });
 
   const rows = nozzles
@@ -258,16 +260,64 @@ export function CloseShiftForm({
 
       {tanks.length > 0 && (
         <div className="space-y-2">
-          <p className="text-sm font-medium">3. Савны хэмжилт (бодит үлдэгдэл, литр)</p>
-          {tanks.map((t) => (
-            <label key={t.id} className={FIELD}>
-              <span>
-                {t.name} <span className="text-xs text-gray-400">· {t.fuelName}</span>
-                <span className="block text-[11px] text-gray-400">Дансаар: {fmtLiters(t.book - (soldByTank.get(t.id) ?? 0))}</span>
-              </span>
-              <NumInput name={`tank_${t.id}`} required />
-            </label>
-          ))}
+          <p className="text-sm font-medium">3. Савны хэмжилт (эцсийн үлдэгдэл)</p>
+          <p className="text-xs text-gray-500">Савыг хэмжээд өндөр (см), хувийн жин, температурыг бичнэ. Литр таблицаар, кг = литр × хувийн жин автоматаар бодогдоно.</p>
+          {tanks.map((t) => {
+            const hasCal = (t.calibration?.length ?? 0) > 0;
+            const k = (x: string) => dip[`${x}:${t.id}`] ?? "";
+            const put = (x: string) => (e: React.ChangeEvent<HTMLInputElement>) => setDip({ ...dip, [`${x}:${t.id}`]: e.target.value });
+            const h = parse(k("h"));
+            const liters = hasCal ? (h != null ? litersAtHeight(t.calibration!, h) : null) : parse(k("l"));
+            const sg = parse(k("sg"));
+            const kg = liters != null && sg != null && sg > 0 ? Math.round(liters * sg) : null;
+            const book = t.book - (soldByTank.get(t.id) ?? 0);
+            const diff = liters != null ? round2(liters - book) : null;
+            const outOfTable = hasCal && h != null && liters == null;
+            return (
+              <div key={t.id} className="space-y-1.5 rounded-lg border border-gray-200 p-2 sm:max-w-[36rem]">
+                <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+                  <span className="font-semibold">🛢 {t.name} <span className="text-xs font-normal text-gray-500">· {t.fuelName}</span></span>
+                  <span className="text-[11px] text-gray-400">Дансаар: {fmtLiters(book)}</span>
+                </p>
+                <div className="grid grid-cols-3 gap-2 text-[11px] text-gray-500">
+                  {hasCal ? (
+                    <label className="space-y-0.5">
+                      <span>Өндөр (см)</span>
+                      <NumInput name={`tank_h_${t.id}`} value={k("h")} onChange={put("h")} placeholder="110.9" required className={`input py-1.5 text-right tabular-nums ${outOfTable ? "border-brand" : ""}`} />
+                    </label>
+                  ) : (
+                    <label className="space-y-0.5">
+                      <span>Литр</span>
+                      <NumInput name={`tank_${t.id}`} value={k("l")} onChange={put("l")} placeholder="8288" required className="input py-1.5 text-right tabular-nums" />
+                    </label>
+                  )}
+                  <label className="space-y-0.5">
+                    <span>Хувийн жин</span>
+                    <NumInput name={`tank_sg_${t.id}`} value={k("sg")} onChange={put("sg")} placeholder="0.842" required className="input py-1.5 text-right tabular-nums" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span>Темп (°C)</span>
+                    <NumInput name={`tank_t_${t.id}`} value={k("t")} onChange={put("t")} placeholder="10" className="input py-1.5 text-right tabular-nums" />
+                  </label>
+                </div>
+                <p className="flex flex-wrap justify-between gap-x-3 text-xs tabular-nums">
+                  {outOfTable ? (
+                    <span className="text-brand">Таблицаас хэтэрсэн өндөр</span>
+                  ) : (
+                    <span className="text-gray-700">
+                      {liters != null ? <b>{fmtLiters(liters)}</b> : "— л"} · {kg != null ? <b>{kg.toLocaleString("en-US")} кг</b> : "— кг"}
+                    </span>
+                  )}
+                  {diff != null && diff !== 0 && (
+                    <span className={diff < 0 ? "text-brand" : "text-emerald-700"}>
+                      {diff < 0 ? "Дутуу" : "Илүү"} {fmtLiters(Math.abs(diff))}
+                    </span>
+                  )}
+                </p>
+                {!hasCal && <p className="text-[11px] text-amber-600">Энэ саванд таблиц оруулаагүй тул литрийг шууд бичнэ. (ШТС тохиргоо → Сав → 📏 Таблиц)</p>}
+              </div>
+            );
+          })}
         </div>
       )}
 
