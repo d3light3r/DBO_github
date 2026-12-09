@@ -90,8 +90,8 @@ export default async function StationReportPage({
             <Kpi label="Борлуулалт" value={fmtMoney(sum("sales_amount"))} />
             <Kpi label="Литр" value={fmtLiters(sum("sales_liters"))} />
             <Kpi label="Бэлэн" value={fmtMoney(sum("pay_cash"))} tone="text-gray-700" />
-            <Kpi label="Карт" value={fmtMoney(sum("pay_card"))} tone="text-gray-700" />
-            <Kpi label="Талон / Зээл" value={fmtMoney(round2(sum("pay_coupon") + sum("pay_credit")))} tone="text-gray-700" />
+            <Kpi label="Карт, Qpay г.м. (₮)" value={fmtMoney(sum("pay_card"))} tone="text-gray-700" />
+            <Kpi label="Талон / Гэрээт, дотоод" value={fmtMoney(round2(sum("pay_coupon") + sum("pay_credit")))} tone="text-gray-700" />
             <Kpi label="Нийт дутагдал" value={fmtMoney(Math.abs(shortage))} tone={shortage < 0 ? "text-brand" : "text-emerald-600"} hint={`${shifts.length} ээлж`} />
           </div>
 
@@ -145,7 +145,7 @@ export default async function StationReportPage({
             <h2 className="px-3 pt-3 font-semibold">Ээлжүүд</h2>
             <table className="table">
               <thead>
-                <tr><th>Нээсэн</th><th>Хаасан</th><th className="text-right">Литр</th><th className="text-right">Борлуулалт</th><th className="text-right">Орлого</th><th className="text-right">Зөрүү</th><th></th></tr>
+                <tr><th>Нээсэн</th><th>Хаасан</th><th className="text-right">Литр</th><th className="text-right">Борлуулалт</th><th className="text-right">Төлөгдсөн</th><th className="text-right">Зөрүү</th><th></th></tr>
               </thead>
               <tbody>
                 {shifts.map((s) => {

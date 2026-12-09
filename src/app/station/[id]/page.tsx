@@ -6,7 +6,7 @@ import { fmtLiters, fmtMoney } from "@/lib/station-calc";
 import { fmtDateTime } from "@/lib/time";
 import type { FuelReceipt, ShiftReading, StationShift } from "@/lib/types";
 import { CloseShiftForm, OpenShiftForm, ReceiptForm } from "./forms";
-import { loadCalibration } from "./measure/data";
+import { loadCalibration, loadPayTypes } from "./measure/data";
 
 export default async function StationShiftPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -20,9 +20,13 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
     db.from("station_shifts").select("handover_cash").eq("branch_id", station.id).eq("status", "closed").order("closed_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const open = openRow as StationShift | null;
-  const [statuses, cal] = await Promise.all([tankStatuses(station.id, tanks), loadCalibration(tanks.map((t) => t.id))]);
+  const [statuses, cal, channels] = await Promise.all([
+    tankStatuses(station.id, tanks),
+    loadCalibration(tanks.map((t) => t.id)),
+    loadPayTypes(emp.organization_id, station.id),
+  ]);
 
-  const nozzleViews = nozzles.map((n) => ({ id: n.id, name: n.name, fuelName: n.fuel.name, price: n.fuel.price, tankId: n.tank_id }));
+  const nozzleViews = nozzles.map((n) => ({ id: n.id, name: n.name, fuelId: n.fuel.id, fuelName: n.fuel.name, price: n.fuel.price, tankId: n.tank_id }));
   const tankViews = statuses.map((s) => ({
     id: s.tank.id,
     name: s.tank.name,
@@ -90,7 +94,7 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
               </ul>
             )}
           </section>
-          <CloseShiftForm stationId={station.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} talonAmount={talonAmount} />
+          <CloseShiftForm stationId={station.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} />
         </>
       ) : (
         <OpenShiftForm stationId={station.id} nozzles={nozzleViews} tanks={tankViews} lastEnd={lastEnd} handoverExpected={Number(lastClosed?.handover_cash ?? 0)} />

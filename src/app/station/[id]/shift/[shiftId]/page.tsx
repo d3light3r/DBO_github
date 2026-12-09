@@ -15,6 +15,7 @@ type Reading = {
   amount: number | null;
   nozzle: { name: string; tank: { name: string; fuel: { name: string } | null } | null } | null;
 };
+type PayLine = { pay_name: string; product: string | null; qty: number; amount: number; calc: string; kind: string };
 type Measure = { id: string; liters: number; book_liters: number | null; tank: { name: string; fuel: { name: string } | null } | null };
 
 export default async function ShiftDetail({
@@ -32,12 +33,22 @@ export default async function ShiftDetail({
   const s = data as StationShift | null;
   if (!s) notFound();
 
-  const [{ data: rd }, { data: ms }, { data: rc }, { data: emps }] = await Promise.all([
+  const [{ data: rd }, { data: ms }, { data: rc }, { data: emps }, { data: sp }] = await Promise.all([
     db.from("shift_readings").select("id, start_reading, end_reading, price, liters, amount, nozzle:station_nozzles(name, tank:station_tanks(name, fuel:fuel_types(name)))").eq("shift_id", id),
     db.from("tank_measurements").select("id, liters, book_liters, tank:station_tanks(name, fuel:fuel_types(name))").eq("shift_id", id),
     db.from("fuel_receipts").select("*").eq("shift_id", id).order("received_at"),
     db.from("employees").select("id, full_name").eq("organization_id", me.organization_id),
+    db.from("shift_pays").select("pay_name, product, qty, amount, calc, kind").eq("shift_id", id).order("pay_name"),
   ]);
+  // Сувгаар нэгтгэсэн задаргаа (0016-аас хойших ээлжүүд)
+  const payLines = (sp ?? []) as PayLine[];
+  const byChannel = new Map<string, { amount: number; calc: string; parts: string[] }>();
+  for (const l of payLines) {
+    const g = byChannel.get(l.pay_name) ?? { amount: 0, calc: l.calc, parts: [] };
+    g.amount += Number(l.amount);
+    if (l.product) g.parts.push(`${l.product}: ${l.kind === "amount" ? fmtMoney(Number(l.amount)) : `${Number(l.qty)} ${l.kind === "count" ? "ш" : "л"}`}`);
+    byChannel.set(l.pay_name, g);
+  }
   const readings = ((rd ?? []) as unknown as Reading[]).sort((a, b) => (a.nozzle?.name ?? "").localeCompare(b.nozzle?.name ?? ""));
   const measures = (ms ?? []) as unknown as Measure[];
   const receipts = (rc ?? []) as FuelReceipt[];
@@ -76,13 +87,31 @@ export default async function ShiftDetail({
 
       <div className="grid gap-6 md:grid-cols-2">
         <section className="card text-sm">
-          <h2 className="mb-2 font-semibold">Орлого</h2>
+          <h2 className="mb-2 font-semibold">Төлбөрийн хэлбэр</h2>
           <dl className="grid grid-cols-2 gap-y-1">
-            <dt className="text-gray-500">Тоолуураар борлуулалт</dt><dd className="text-right font-semibold tabular-nums">{fmtMoney(s.sales_amount)}</dd>
-            <dt className="text-gray-500">Бэлэн</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_cash)}</dd>
-            <dt className="text-gray-500">Карт</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_card)}</dd>
-            <dt className="text-gray-500">Талон</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_coupon)}</dd>
-            <dt className="text-gray-500">Зээл</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_credit)}</dd>
+            <dt className="text-gray-500">Борлуулалтын нийт дүн</dt><dd className="text-right font-semibold tabular-nums">{fmtMoney(s.sales_amount)}</dd>
+            {byChannel.size > 0 ? (
+              <>
+                {[...byChannel].map(([nm, g]) => (
+                  <div key={nm} className="col-span-2 grid grid-cols-2">
+                    <dt className="text-gray-500">
+                      {nm}{g.calc === "plus" ? " (+)" : g.calc === "none" ? " (тооцохгүй)" : ""}
+                      {g.parts.length > 0 && <span className="block text-[11px] text-gray-400">{g.parts.join(" · ")}</span>}
+                    </dt>
+                    <dd className="text-right tabular-nums">{fmtMoney(g.amount)}</dd>
+                  </div>
+                ))}
+                {s.cash_due != null && <><dt className="border-t border-gray-100 pt-1 text-gray-500">Байх ёстой бэлэн</dt><dd className="border-t border-gray-100 pt-1 text-right tabular-nums">{fmtMoney(s.cash_due)}</dd></>}
+                <dt className="text-gray-500">Тоолсон бэлэн</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_cash)}</dd>
+              </>
+            ) : (
+              <>
+                <dt className="text-gray-500">Бэлэн</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_cash)}</dd>
+                <dt className="text-gray-500">Карт</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_card)}</dd>
+                <dt className="text-gray-500">Талон</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_coupon)}</dd>
+                <dt className="text-gray-500">Зээл</dt><dd className="text-right tabular-nums">{fmtMoney(s.pay_credit)}</dd>
+              </>
+            )}
             <dt className="border-t border-gray-100 pt-1">{d < 0 ? "Дутагдал" : d > 0 ? "Илүүдэл" : "Зөрүү"}</dt>
             <dd className={`border-t border-gray-100 pt-1 text-right font-semibold tabular-nums ${d < 0 ? "text-brand" : d > 0 ? "text-amber-600" : "text-emerald-600"}`}>{fmtMoney(Math.abs(d))}</dd>
           </dl>

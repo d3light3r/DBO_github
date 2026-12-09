@@ -157,6 +157,8 @@ export type StationShift = {
   pay_card: number | null;
   pay_coupon: number | null;
   pay_credit: number | null;
+  /** Тушаах ёстой бэлэн (0016-аас хойш) */
+  cash_due?: number | null;
   difference: number | null;
   handover_cash: number | null;
   note: string | null;

@@ -8,7 +8,8 @@ import { loadStationSetup, tankStatuses } from "@/lib/station";
 import { round2, round3, shiftTotals, validateReading } from "@/lib/station-calc";
 import type { Employee, ShiftReading, StationShift } from "@/lib/types";
 import { litersAtHeight } from "@/lib/measure-calc";
-import { loadCalibration } from "./measure/data";
+import { dailyTotals, payKey, type DailyProduct } from "@/lib/daily-calc";
+import { loadCalibration, loadPayTypes } from "./measure/data";
 
 export type StationState = { ok: boolean; message: string } | null;
 
@@ -18,7 +19,6 @@ const num = (f: FormData, k: string): number | null => {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
-const money = (f: FormData, k: string) => Math.max(0, round2(num(f, k) ?? 0));
 
 /** Станцад хандах эрхтэй (өөрийн станц эсвэл админ/менежер), бүртгэлтэй утаснаас орсон ажилтан */
 async function requireStation(f: FormData): Promise<{ emp: Employee; branchId: string } | { error: string }> {
@@ -140,7 +140,38 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
     updates.push({ id: r.id, nozzle_id: r.nozzle_id, start: Number(r.start_reading), end: round3(end!), price });
   }
 
-  const pay = { cash: money(f, "pay_cash"), card: money(f, "pay_card"), coupon: money(f, "pay_coupon"), credit: money(f, "pay_credit") };
+  // Төлбөрийн задаргаа: ШТС тохиргооны сувгууд, бүтээгдэхүүн тус бүрээр (өдрийн тайлантай адил тооцоо)
+  const channels = await loadPayTypes(emp.organization_id, branchId);
+  const prodMap = new Map<string, DailyProduct>();
+  for (const u of updates) {
+    const fuel = nozzleMap.get(u.nozzle_id)?.fuel;
+    if (!fuel) continue;
+    const cur = prodMap.get(fuel.id);
+    prodMap.set(fuel.id, { id: fuel.id, name: fuel.name, price: fuel.price, soldL: round3((cur?.soldL ?? 0) + (u.end - u.start)) });
+  }
+  const products = [...prodMap.values()];
+  const payIn: Record<string, number> = {};
+  for (const ch of channels) {
+    for (const pr of ch.per_product ? products : [null]) {
+      const key = payKey(ch.id, pr?.id ?? null);
+      const v = num(f, `pay:${key}`);
+      if (v == null || v === 0) continue;
+      if (v < 0) return { ok: false, message: `${ch.name}: сөрөг тоо оруулж болохгүй.` };
+      payIn[key] = v;
+    }
+  }
+  const counted = num(f, "pay_cash");
+  if (counted == null || counted < 0) return { ok: false, message: "Тоолсон бэлэн мөнгөө оруулна уу (байхгүй бол 0)." };
+  const payTotals = dailyTotals(channels, products, payIn, round2(counted));
+  const chById = new Map(channels.map((c) => [c.id, c]));
+  const sumKind = (kind: string) =>
+    round2(payTotals.rows.filter((r) => chById.get(r.payId)?.calc === "minus" && chById.get(r.payId)?.kind === kind).reduce((a, r) => a + r.amount, 0));
+  const pay = { cash: round2(counted), card: sumKind("amount"), coupon: sumKind("count"), credit: sumKind("liters") };
+  // + илүүдэл / − дутагдал = тоолсон бэлэн − тушаах ёстой бэлэн
+  const cashDiff = round2(counted - payTotals.cash);
+  // 0016 migration ажиллаагүй бол задаргааг хадгалах газаргүй — ээлжийг хаахаас өмнө анхааруулна
+  const { error: spErr } = await db.from("shift_pays").select("id", { head: true }).limit(1);
+  if (spErr) return { ok: false, message: "Админ: Supabase дээр 0016_shift_pays.sql migration-ийг ажиллуулна уу." };
   const handover = num(f, "handover_cash");
   if (handover == null || handover < 0) return { ok: false, message: "Дараагийн ээлжид шилжүүлэх бэлэн мөнгөө оруулна уу." };
 
@@ -168,7 +199,7 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
     measures.push({ tank_id: t.id, liters: round3(liters), height_cm: height, sg, temp_c: temp, mass_kg: Math.round(liters * sg) });
   }
 
-  const totals = shiftTotals(updates, pay);
+  const totals = shiftTotals(updates, { cash: 0, card: 0, coupon: 0, credit: 0 });
 
   // Дансны үлдэгдэл = хаагдсан ээлжүүдээр тооцсон үлдэгдэл − энэ ээлжийн борлуулалт
   const statuses = await tankStatuses(branchId, tanks);
@@ -216,6 +247,40 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
     ({ data: inserted, error: mErr } = await db.from("tank_measurements").insert(baseRows).select("id"));
   }
   if (mErr) return { ok: false, message: "Савны хэмжилт хадгалж чадсангүй." };
+  const undoMeasures = async () => {
+    if (inserted?.length) await db.from("tank_measurements").delete().in("id", inserted.map((x) => x.id));
+  };
+
+  // 2б) Төлбөрийн задаргаа
+  const prodName = new Map(products.map((x) => [x.id, x.name]));
+  const { data: payRows, error: pErr } = payTotals.rows.length
+    ? await db
+        .from("shift_pays")
+        .insert(
+          payTotals.rows.map((r) => {
+            const ch = chById.get(r.payId)!;
+            return {
+              shift_id: shift.id,
+              organization_id: emp.organization_id,
+              branch_id: branchId,
+              pay_type_id: r.payId,
+              pay_name: ch.name,
+              kind: ch.kind,
+              calc: ch.calc,
+              fuel_type_id: r.fuelId,
+              product: r.fuelId ? (prodName.get(r.fuelId) ?? null) : null,
+              qty: r.qty,
+              amount: r.amount,
+              liters: r.liters,
+            };
+          }),
+        )
+        .select("id")
+    : { data: [], error: null };
+  if (pErr) {
+    await undoMeasures();
+    return { ok: false, message: "Төлбөрийн задаргааг хадгалж чадсангүй." };
+  }
 
   // 3) Ээлж хаах (өөр хүн зэрэг хаасан бол цуцална)
   const { data: closed } = await db
@@ -230,7 +295,8 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
       pay_card: pay.card,
       pay_coupon: pay.coupon,
       pay_credit: pay.credit,
-      difference: totals.difference,
+      difference: cashDiff,
+      cash_due: payTotals.cash,
       handover_cash: round2(handover),
       note: String(f.get("note") ?? "").trim().slice(0, 1000) || null,
     })
@@ -238,16 +304,17 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
     .eq("status", "open")
     .select("id");
   if (!closed?.length) {
-    if (inserted?.length) await db.from("tank_measurements").delete().in("id", inserted.map((x) => x.id));
+    await undoMeasures();
+    if (payRows?.length) await db.from("shift_pays").delete().in("id", payRows.map((x) => x.id));
     return { ok: false, message: "Энэ ээлж аль хэдийн хаагдсан байна." };
   }
 
   revalidatePath(stationPath(branchId));
   const diff =
-    totals.difference === 0
+    cashDiff === 0
       ? "Зөрүүгүй."
-      : totals.difference < 0
-        ? `Дутагдал: ${Math.abs(totals.difference).toLocaleString("en-US")}₮.`
-        : `Илүүдэл: ${totals.difference.toLocaleString("en-US")}₮.`;
+      : cashDiff < 0
+        ? `Бэлэн мөнгөний дутагдал: ${Math.abs(cashDiff).toLocaleString("en-US")}₮.`
+        : `Бэлэн мөнгөний илүүдэл: ${cashDiff.toLocaleString("en-US")}₮.`;
   return { ok: true, message: `Ээлж хаагдлаа. Борлуулалт ${totals.amount.toLocaleString("en-US")}₮ (${totals.liters}л). ${diff}` };
 }

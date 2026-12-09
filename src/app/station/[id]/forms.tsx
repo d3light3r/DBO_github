@@ -4,8 +4,9 @@ import { useActionState, useState } from "react";
 import { addReceipt, closeShift, openShift, type StationState } from "./shift-actions";
 import { fmtLiters, fmtMoney, readingSales, round2, shiftTotals } from "@/lib/station-calc";
 import { litersAtHeight, type CalPoint } from "@/lib/measure-calc";
+import { dailyTotals, payCell, payKey, type DailyProduct, type PayChannel } from "@/lib/daily-calc";
 
-export type NozzleView = { id: string; name: string; fuelName: string; price: number; tankId: string };
+export type NozzleView = { id: string; name: string; fuelId: string; fuelName: string; price: number; tankId: string };
 export type TankView = { id: string; name: string; fuelName: string; book: number; calibration?: CalPoint[] };
 
 const parse = (v: string) => {
@@ -151,19 +152,23 @@ export function CloseShiftForm({
   nozzles,
   starts,
   tanks,
+  channels,
   talonAmount = 0,
 }: {
   stationId: string;
   nozzles: NozzleView[];
   starts: Record<string, number>;
   tanks: TankView[];
+  /** ШТС тохиргооны төлбөрийн сувгууд */
+  channels: PayChannel[];
   /** Энэ ээлжинд "Талон" хэсгээс оруулсан талоны нийт дүн */
   talonAmount?: number;
 }) {
   const [state, action, pending] = useActionState(closeShift, null);
   const [ends, setEnds] = useState<Record<string, string>>({});
   const [dip, setDip] = useState<Record<string, string>>({});
-  const [pay, setPay] = useState({ pay_cash: "", pay_card: "", pay_coupon: talonAmount ? String(talonAmount) : "", pay_credit: "" });
+  const [pay, setPay] = useState<Record<string, string>>({});
+  const [counted, setCounted] = useState("");
 
   const rows = nozzles
     .filter((n) => starts[n.id] != null)
@@ -175,14 +180,30 @@ export function CloseShiftForm({
     });
   const totals = shiftTotals(
     rows.filter((r) => r.sales).map((r) => ({ start: r.start, end: r.end!, price: r.n.price })),
-    {
-      cash: parse(pay.pay_cash) ?? 0,
-      card: parse(pay.pay_card) ?? 0,
-      coupon: parse(pay.pay_coupon) ?? 0,
-      credit: parse(pay.pay_credit) ?? 0,
-    },
+    { cash: 0, card: 0, coupon: 0, credit: 0 },
   );
   const allEntered = rows.every((r) => r.sales);
+  // Бүтээгдэхүүн (шатахууны төрөл) бүрийн зарсан литр — төлбөрийг бүтээгдэхүүнээр задлахад
+  const prodMap = new Map<string, DailyProduct>();
+  for (const r of rows) {
+    const cur = prodMap.get(r.n.fuelId);
+    const l = r.sales ? r.sales.liters : 0;
+    prodMap.set(r.n.fuelId, { id: r.n.fuelId, name: r.n.fuelName, price: r.n.price, soldL: (cur?.soldL ?? 0) + l });
+  }
+  const products = [...prodMap.values()];
+  const payIn = Object.fromEntries(Object.entries(pay).map(([k, x]) => [k, parse(x) ?? NaN]));
+  const pt = dailyTotals(channels, products, payIn, parse(counted));
+  const cashDiff = pt.diff == null ? null : round2(-pt.diff); // + илүүдэл / − дутагдал
+  const talonEntered = round2(pt.rows.filter((r) => channels.find((c) => c.id === r.payId)?.kind === "count").reduce((a, r) => a + r.amount, 0));
+  const payInput = (key: string, wide = false) => (
+    <NumInput
+      name={`pay:${key}`}
+      value={pay[key] ?? ""}
+      onChange={(e) => setPay({ ...pay, [key]: e.target.value })}
+      placeholder="0"
+      className={`input py-1 text-right tabular-nums ${wide ? "w-36" : "w-28"}`}
+    />
+  );
   // Энэ ээлжийн борлуулалтыг хассан дансны үлдэгдэл
   const soldByTank = new Map<string, number>();
   for (const r of rows) if (r.sales) soldByTank.set(r.n.tankId, (soldByTank.get(r.n.tankId) ?? 0) + r.sales.liters);
@@ -222,40 +243,83 @@ export function CloseShiftForm({
       </div>
 
       <div className="space-y-2">
-        <p className="text-sm font-medium">2. Орлого</p>
-        {(
-          [
-            ["pay_cash", "Бэлэн"],
-            ["pay_card", "Карт"],
-            ["pay_coupon", "Талон"],
-            ["pay_credit", "Зээл"],
-          ] as const
-        ).map(([k, label]) => (
-          <label key={k} className={FIELD}>
-            <span>
-              {label}
-              {k === "pay_coupon" && talonAmount > 0 && (
-                <span className={`block text-[11px] ${parse(pay.pay_coupon) === talonAmount ? "text-gray-400" : "text-amber-600"}`}>
-                  Бүртгэсэн талон: {fmtMoney(talonAmount)}
-                </span>
-              )}
-            </span>
-            <NumInput name={k} value={pay[k]} onChange={(e) => setPay({ ...pay, [k]: e.target.value })} placeholder="0" />
-          </label>
-        ))}
+        <p className="text-sm font-medium">2. Төлбөрийн хэлбэр</p>
+        <p className="text-xs text-gray-500">Борлуулалтын мөнгө юугаар төлөгдсөнийг бичнэ. Бэлэн мөнгө үлдэгдлээр автоматаар бодогдоно.</p>
+        {channels.length === 0 ? (
+          <p className="text-xs text-amber-600">Төлбөрийн суваг тохируулаагүй байна (ШТС тохиргоо → Төлбөрийн суваг). Бүх борлуулалтыг бэлэн гэж тооцно.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="text-sm">
+              <thead>
+                <tr className="text-left text-xs text-gray-500">
+                  <th className="pb-1 pr-3 font-normal" />
+                  {products.map((p) => (
+                    <th key={p.id} className="pb-1 pr-2 text-right font-medium">
+                      {p.name}
+                      <span className="block text-[11px] font-normal tabular-nums text-gray-400">{fmtMoney(pt.byProduct[p.id]?.sales ?? 0)}</span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {channels.map((ch) => (
+                  <tr key={ch.id} className="odd:bg-gray-50">
+                    <td className="py-1 pl-1 pr-3">
+                      {ch.name}
+                      <span className="text-[11px] text-gray-400"> · {ch.kind === "count" ? `ширхэг × ${fmtMoney(ch.face_value)}` : ch.kind === "liters" ? "литр" : "₮"}{ch.calc === "plus" ? " · нэмэх" : ch.calc === "none" ? " · тооцохгүй" : ""}</span>
+                    </td>
+                    {ch.per_product ? (
+                      products.map((p) => {
+                        const key = payKey(ch.id, p.id);
+                        const q = parse(pay[key] ?? "");
+                        const sub = q != null && q > 0 && ch.kind !== "amount" ? payCell(ch, q, p.price) : null;
+                        return (
+                          <td key={p.id} className="py-1 pr-2 text-right">
+                            {payInput(key)}
+                            {sub && <span className="block text-[11px] tabular-nums text-gray-400">{fmtMoney(sub.amount)}</span>}
+                          </td>
+                        );
+                      })
+                    ) : (
+                      <td colSpan={Math.max(products.length, 1)} className="py-1 pr-2 text-right">{payInput(payKey(ch.id, null), true)}</td>
+                    )}
+                  </tr>
+                ))}
+                <tr className="border-t border-gray-200 font-semibold">
+                  <td className="py-1.5 pl-1 pr-3">Бэлэн</td>
+                  {products.map((p) => {
+                    const c = pt.byProduct[p.id]?.cash ?? 0;
+                    return <td key={p.id} className={`pr-2 text-right tabular-nums ${c < 0 ? "text-brand" : ""}`}>{fmtMoney(c)}</td>;
+                  })}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+        {talonAmount > 0 && (
+          <p className={`text-xs ${talonEntered === talonAmount ? "text-gray-400" : "text-amber-600"}`}>
+            «Талон» хэсэгт бүртгэсэн талон: {fmtMoney(talonAmount)} · энд оруулсан: {fmtMoney(talonEntered)}
+          </p>
+        )}
       </div>
 
-      <div className="rounded-xl bg-gray-50 p-3 text-sm sm:max-w-[27.5rem]">
-        <div className="flex justify-between"><span className="text-gray-500">Тоолуураар борлуулалт</span><b className="tabular-nums">{fmtMoney(totals.amount)}</b></div>
+      <div className="space-y-1 rounded-xl bg-gray-50 p-3 text-sm sm:max-w-[27.5rem]">
+        <div className="flex justify-between"><span className="text-gray-500">Борлуулалтын нийт дүн</span><b className="tabular-nums">{fmtMoney(totals.amount)}</b></div>
         <div className="flex justify-between"><span className="text-gray-500">Нийт литр</span><span className="tabular-nums">{fmtLiters(totals.liters)}</span></div>
-        <div className="flex justify-between"><span className="text-gray-500">Нийт орлого</span><span className="tabular-nums">{fmtMoney(totals.paid)}</span></div>
-        <div className="mt-1 flex justify-between border-t border-gray-200 pt-1">
-          <span>{totals.difference < 0 ? "Дутагдал" : totals.difference > 0 ? "Илүүдэл" : "Зөрүү"}</span>
-          <b className={`tabular-nums ${totals.difference < 0 ? "text-brand" : totals.difference > 0 ? "text-amber-600" : "text-emerald-600"}`}>
-            {fmtMoney(Math.abs(totals.difference))}
-          </b>
-        </div>
-        {!allEntered && <p className="mt-1 text-xs text-gray-400">Бүх заалтыг оруулсны дараа зөрүү зөв харагдана.</p>}
+        <div className="flex justify-between"><span className="text-gray-500">Бэлэн бус төлбөр</span><span className="tabular-nums">− {fmtMoney(pt.nonCash)}</span></div>
+        {pt.plus > 0 && <div className="flex justify-between"><span className="text-gray-500">Нэмэх (тос г.м.)</span><span className="tabular-nums">+ {fmtMoney(pt.plus)}</span></div>}
+        <div className="flex justify-between border-t border-gray-200 pt-1 font-semibold"><span>Байх ёстой бэлэн мөнгө</span><span className="tabular-nums">{fmtMoney(pt.cash)}</span></div>
+        <label className="flex items-center justify-between gap-2 pt-1">
+          <span>Тоолсон бэлэн мөнгө</span>
+          <NumInput name="pay_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="0" required className="input w-40 py-1 text-right tabular-nums" />
+        </label>
+        {cashDiff != null && (
+          <div className="flex justify-between border-t border-gray-200 pt-1">
+            <span>{cashDiff < 0 ? "Дутагдал" : cashDiff > 0 ? "Илүүдэл" : "Зөрүү"}</span>
+            <b className={`tabular-nums ${cashDiff < 0 ? "text-brand" : cashDiff > 0 ? "text-amber-600" : "text-emerald-600"}`}>{fmtMoney(Math.abs(cashDiff))}</b>
+          </div>
+        )}
+        {!allEntered && <p className="text-xs text-gray-400">Бүх заалтыг оруулсны дараа зөрүү зөв харагдана.</p>}
       </div>
 
       {tanks.length > 0 && (
