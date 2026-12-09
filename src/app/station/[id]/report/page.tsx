@@ -76,7 +76,7 @@ export default async function StationReportPage({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 className="text-lg font-bold">Тайлан</h2>
+        <h2 className="text-lg font-bold">Ээлжийн тайлан</h2>
         <form className="flex flex-wrap items-end gap-2">
           <div><label className="label">Эхлэх</label><input type="date" name="from" defaultValue={from} className="input" /></div>
           <div><label className="label">Дуусах</label><input type="date" name="to" defaultValue={to} className="input" /></div>

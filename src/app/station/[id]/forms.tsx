@@ -12,6 +12,8 @@ export type TankView = {
   name: string;
   fuelName: string;
   book: number;
+  /** false = өмнөх хэмжилт, хүлээн авалт алга: энэ хэмжилт эхний үлдэгдэл болно */
+  based?: boolean;
   calibration?: CalPoint[];
   /** Сүүлийн хэмжилтийн хувийн жин, литр (байвал зохих кг-д) */
   prevSg?: number | null;
@@ -539,7 +541,8 @@ export function CloseShiftForm({
             const expL = round2(t.book - sold);
             const refSg = sg ?? t.prevSg ?? null;
             const expKg = refSg != null ? Math.round(expL * refSg) : null;
-            const diffL = liters != null ? round2(liters - expL) : null;
+            const first = t.based === false;
+            const diffL = liters != null && !first ? round2(liters - expL) : null;
             const diffKg = kg != null && expKg != null ? kg - expKg : null;
             const outOfTable = hasCal && h != null && liters == null;
             const badSg = sg != null && (sg < 0.6 || sg > 1.1);
@@ -548,11 +551,15 @@ export function CloseShiftForm({
               <div key={t.id} className="space-y-1.5 rounded-lg border border-gray-200 p-2 sm:max-w-[40rem]">
                 <p className="text-sm font-semibold">🛢 {t.name} <span className="text-xs font-normal text-gray-500">· {t.fuelName}</span></p>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-md bg-blue-50 px-2 py-1 text-xs text-blue-900">
-                  <span>
-                    Байвал зохих: <b className="tabular-nums">{fmtLiters(expL)}</b>
-                    {expKg != null && <> · <b className="tabular-nums">{expKg.toLocaleString("en-US")} кг</b></>}
-                  </span>
-                  <span className="text-[11px] text-blue-700/80 tabular-nums">
+                  {first ? (
+                    <span>Анхны хэмжилт: энэ саванд өмнөх хэмжилт, хүлээн авалт алга тул бичсэн утга <b>эхний үлдэгдэл</b> болно</span>
+                  ) : (
+                    <span>
+                      Байвал зохих: <b className="tabular-nums">{fmtLiters(expL)}</b>
+                      {expKg != null && <> · <b className="tabular-nums">{expKg.toLocaleString("en-US")} кг</b></>}
+                    </span>
+                  )}
+                  <span className={`text-[11px] text-blue-700/80 tabular-nums ${first ? "hidden" : ""}`}>
                     {t.prevL != null ? `өмнөх хэмжилт ${fmtLiters(t.prevL)}` : "өмнөх хэмжилт алга"}
                     {Math.abs(round2(t.book - (t.prevL ?? 0))) > 0 && ` · ирсэн/зарлага ${fmtLiters(round2(t.book - (t.prevL ?? 0)))}`}
                     {` · энэ ээлж −${fmtLiters(sold)}`}

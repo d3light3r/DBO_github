@@ -6,6 +6,7 @@ import { fmtMoney, round2 } from "@/lib/station-calc";
 import { fmtDateTime, todayUB } from "@/lib/time";
 import type { StationShift } from "@/lib/types";
 import { AppShell } from "@/components/app-shell";
+import type { NavItem } from "@/components/side-nav";
 
 export default async function StationHome() {
   const { emp, isStaffAdmin, isAdmin, stations } = await stationContext();
@@ -26,10 +27,19 @@ export default async function StationHome() {
     db.from("station_shifts").select("*").in("branch_id", ids.length ? ids : [""]).eq("status", "open"),
     db.from("station_shifts").select("branch_id, sales_amount").in("branch_id", ids.length ? ids : [""]).eq("status", "closed").gte("closed_at", `${today}T00:00:00+08:00`),
   ]);
+  const nav: NavItem[] = [
+    { href: "/station", label: "Станцууд", icon: "fuel", exact: true },
+    ...(isStaffAdmin || stations.length > 1
+      ? ([
+          { href: "/station/control", label: "Ээлжийн тайлан", icon: "chart", exact: true },
+          { href: "/station/control/talons", label: "Талоны тайлан", icon: "ticket" },
+        ] satisfies NavItem[])
+      : []),
+  ];
   const names = new Map((staff ?? []).map((e) => [e.id, e.full_name as string]));
 
   return (
-    <AppShell me={emp} app="station" title="⛽ ШТС апп" items={[{ href: "/station", label: "Станцууд", icon: "fuel", exact: true }]}>
+    <AppShell me={emp} app="station" title="⛽ ШТС апп" items={nav}>
       <section className="card">
         <h2 className="font-semibold">Станцууд ({stations.length})</h2>
         <p className="text-xs text-gray-500">Станц бүрийн харьяалал, ажилтан, ээлжийн төлөв. Станц дээр дарж ээлж, тайлан, тохиргоо руу орно.</p>

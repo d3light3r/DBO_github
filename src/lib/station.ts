@@ -59,6 +59,8 @@ export type TankStatus = {
   tank: TankInfo;
   lastMeasured: { liters: number; at: string; sg: number | null } | null;
   book: number; // дансны үлдэгдэл одоогийн байдлаар
+  /** Үлдэгдэл суурьтай эсэх: өмнөх хэмжилт эсвэл хүлээн авалт байгаа. Үгүй бол 0-ээс хассан утга — харьцуулах боломжгүй */
+  based: boolean;
 };
 
 /** Сав бүрийн дансны үлдэгдэл: сүүлийн хэмжилт + түүнээс хойш хүлээн авсан − борлуулсан */
@@ -99,6 +101,6 @@ export async function tankStatuses(branchId: string, tanks: TankInfo[]): Promise
     const soldLiters = ((sold.data ?? []) as unknown as { liters: number; nozzle: { tank_id: string }; shift: { closed_at: string } }[])
       .filter((r) => r.nozzle.tank_id === tank.id && r.shift.closed_at > since)
       .reduce((a, r) => a + Number(r.liters), 0);
-    return { tank, lastMeasured: lm, book: bookBalance(lm?.liters ?? 0, received, soldLiters) };
+    return { tank, lastMeasured: lm, book: bookBalance(lm?.liters ?? 0, received, soldLiters), based: lm != null || received > 0 };
   });
 }

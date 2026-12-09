@@ -248,7 +248,10 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
     const tankId = nozzleMap.get(u.nozzle_id)?.tank_id;
     if (tankId) soldThisShift.set(tankId, (soldThisShift.get(tankId) ?? 0) + (u.end - u.start));
   }
-  const bookByTank = new Map(statuses.map((s) => [s.tank.id, round3(s.book - (soldThisShift.get(s.tank.id) ?? 0))]));
+  // Өмнө нь хэмжээгүй, түлш ч хүлээн аваагүй сав: энэ хэмжилт нь эхний үлдэгдэл болно (харьцуулах данс байхгүй → null)
+  const bookByTank = new Map(
+    statuses.map((s) => [s.tank.id, s.based ? round3(s.book - (soldThisShift.get(s.tank.id) ?? 0)) : null]),
+  );
 
   // Хэмжилт ба хаалтын цаг ижил байх ёстой: дараагийн тооцоонд энэ ээлжийн борлуулалт
   // хэмжилтийн "дараа" гэж давхар хасагдахгүй (closed_at > measured_at нөхцөл)

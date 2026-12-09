@@ -40,6 +40,7 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
     name: s.tank.name,
     fuelName: s.tank.fuel.name,
     book: s.book,
+    based: s.based,
     calibration: cal.get(s.tank.id) ?? [],
     prevSg: s.lastMeasured?.sg ?? null,
     prevL: s.lastMeasured?.liters ?? null,

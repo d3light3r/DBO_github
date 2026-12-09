@@ -1,0 +1,146 @@
+import "server-only";
+import { redirect } from "next/navigation";
+import { stationContext } from "@/lib/station-access";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { round2, round3 } from "@/lib/station-calc";
+import { addDays, reportRange } from "@/lib/time";
+import type { StationShift } from "@/lib/types";
+
+/** ШТС хяналт: админ, менежер эсвэл хэд хэдэн станц оноогдсон ажилтан */
+export async function controlContext() {
+  const ctx = await stationContext();
+  if (!ctx.isStaffAdmin && ctx.stations.length < 2) redirect("/station");
+  return ctx;
+}
+
+export type ControlFilter = { from: string; to: string; station: string; ids: string[]; qs: string };
+
+/** Огноо (хамгийн ихдээ 31 хоног) + станцын шүүлт */
+export function parseControlFilter(sp: Record<string, string | undefined>, stations: { id: string }[]): ControlFilter {
+  const { from, to } = reportRange(sp.from, sp.to);
+  const station = stations.some((s) => s.id === sp.station) ? sp.station! : "";
+  const ids = station ? [station] : stations.map((s) => s.id);
+  const qs = new URLSearchParams({ from, to, ...(station ? { station } : {}) }).toString();
+  return { from, to, station, ids, qs };
+}
+
+/** ISO цаг → Улаанбаатарын огноо (YYYY-MM-DD) */
+export const ubDate = (iso: string) => new Date(new Date(iso).getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+
+const tsRange = (from: string, to: string) => [`${from}T00:00:00+08:00`, `${addDays(to, 1)}T00:00:00+08:00`] as const;
+
+/** Олон id-аар .in() хийхэд URL урт болохоос сэргийлж 150-аар хуваана */
+async function inChunks<T>(ids: string[], load: (part: string[]) => PromiseLike<{ data: unknown[] | null }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data } = await load(ids.slice(i, i + 150));
+    out.push(...((data ?? []) as T[]));
+  }
+  return out;
+}
+
+export type PayLine = { shift_id: string; branch_id: string; pay_type_id: string | null; pay_name: string; kind: string; calc: string; qty: number; amount: number; liters: number | null };
+export type MeasureLine = {
+  id: string;
+  shift_id: string | null;
+  branch_id: string;
+  liters: number;
+  book_liters: number | null;
+  sg?: number | null;
+  mass_kg?: number | null;
+  measured_at: string;
+  tank: { name: string; fuel: { name: string } | null } | null;
+};
+
+/** Ээлжийн тайлан: хаагдсан ээлж, нээлттэй ээлж, төлбөрийн задаргаа, савны хэмжилт */
+export async function loadShiftControl(orgId: string, f: ControlFilter) {
+  const db = createAdminClient();
+  const [fromTs, toTs] = tsRange(f.from, f.to);
+  const none = ["00000000-0000-0000-0000-000000000000"];
+  const ids = f.ids.length ? f.ids : none;
+  const [{ data: sh }, { data: openSh }, { data: emps }] = await Promise.all([
+    db.from("station_shifts").select("*").in("branch_id", ids).eq("status", "closed").gte("closed_at", fromTs).lt("closed_at", toTs).order("closed_at", { ascending: false }).limit(3000),
+    db.from("station_shifts").select("*").in("branch_id", ids).eq("status", "open").order("opened_at"),
+    db.from("employees").select("id, full_name").eq("organization_id", orgId),
+  ]);
+  const shifts = (sh ?? []) as StationShift[];
+  const shiftIds = shifts.map((s) => s.id);
+  const [pays, measures] = await Promise.all([
+    inChunks<PayLine>(shiftIds, (part) =>
+      db.from("shift_pays").select("shift_id, branch_id, pay_type_id, pay_name, kind, calc, qty, amount, liters").in("shift_id", part),
+    ),
+    // «*» — 0015-аас өмнөх бааз дээр sg/mass_kg багана байхгүй ч алдаа гарахгүй
+    inChunks<MeasureLine>(shiftIds, (part) =>
+      db.from("tank_measurements").select("*, tank:station_tanks(name, fuel:fuel_types(name))").in("shift_id", part).order("measured_at", { ascending: false }),
+    ),
+  ]);
+  const empName = new Map((emps ?? []).map((e) => [e.id as string, e.full_name as string]));
+  return { shifts, openShifts: (openSh ?? []) as StationShift[], pays, measures, empName };
+}
+
+/** Ээлжийн бэлэн бус төлбөр (₮): хасагдах сувгууд; 0016-аас өмнөх ээлжид pay_* нэгтгэлээр */
+export function shiftNonCash(s: StationShift): number {
+  return round2(Number(s.pay_card ?? 0) + Number(s.pay_coupon ?? 0) + Number(s.pay_credit ?? 0));
+}
+
+/** Байх ёстой бэлэн: хадгалсан cash_due, үгүй бол борлуулалт − бэлэн бус */
+export function shiftCashDue(s: StationShift): number {
+  return s.cash_due != null ? Number(s.cash_due) : round2(Number(s.sales_amount ?? 0) - shiftNonCash(s));
+}
+
+/** Савны хэмжилтийн зөрүү (литр). Анхны хэмжилт (дансгүй) бол null */
+export function measureDiff(m: MeasureLine): number | null {
+  return m.book_liters == null ? null : round3(Number(m.liters) - Number(m.book_liters));
+}
+
+/** Хяналтын хүснэгтэд «12 цагаас удаан нээлттэй» гэж тэмдэглэх босго */
+export const OPEN_ALERT_HOURS = 12;
+
+/** Хүсэлтийн үеийн цаг (серверт нэг удаа рендерлэнэ) */
+export const nowMs = () => Date.now();
+
+export function hoursOpen(openedAt: string, now = Date.now()): number {
+  return Math.floor((now - new Date(openedAt).getTime()) / 3600_000);
+}
+
+export type TalonLine = { redeemed_branch_id: string; denomination: number; redeemed_date: string; customer: { name: string } | null };
+
+/** Талоны тайлан: бүртгэлд оруулсан (ашигласан) талон ба ээлж хаахад мэдүүлсэн талон */
+export async function loadTalonControl(orgId: string, f: ControlFilter) {
+  const db = createAdminClient();
+  const ids = f.ids.length ? f.ids : ["00000000-0000-0000-0000-000000000000"];
+  const talons: TalonLine[] = [];
+  for (let off = 0; off < 200000; off += 1000) {
+    const { data } = await db
+      .from("talons")
+      .select("redeemed_branch_id, denomination, redeemed_date, customer:customers(name)")
+      .eq("organization_id", orgId)
+      .in("redeemed_branch_id", ids)
+      .gte("redeemed_date", f.from)
+      .lte("redeemed_date", f.to)
+      .order("id")
+      .range(off, off + 999);
+    talons.push(...((data ?? []) as unknown as TalonLine[]));
+    if (!data || data.length < 1000) break;
+  }
+
+  const [fromTs, toTs] = tsRange(f.from, f.to);
+  const { data: sh } = await db
+    .from("station_shifts")
+    .select("id, branch_id, closed_at")
+    .in("branch_id", ids)
+    .eq("status", "closed")
+    .gte("closed_at", fromTs)
+    .lt("closed_at", toTs)
+    .limit(3000);
+  const shiftRows = (sh ?? []) as { id: string; branch_id: string; closed_at: string }[];
+  const closedAt = new Map(shiftRows.map((s) => [s.id, s.closed_at]));
+  // Ээлж хаахад «Тоо» төрлийн (талон) сувгаар мэдүүлсэн
+  const declared = await inChunks<PayLine>(shiftRows.map((s) => s.id), (part) =>
+    db.from("shift_pays").select("shift_id, branch_id, pay_type_id, pay_name, kind, calc, qty, amount, liters").in("shift_id", part).eq("kind", "count"),
+  );
+  return { talons, declared: declared.map((d) => ({ ...d, date: ubDate(closedAt.get(d.shift_id) ?? "") })) };
+}
+
+/** Мэдүүлсэн талоны нэрлэсэн үнэ: дүн ÷ ширхэг */
+export const faceOf = (d: { qty: number; amount: number }) => (Number(d.qty) ? Math.round(Number(d.amount) / Number(d.qty)) : 0);

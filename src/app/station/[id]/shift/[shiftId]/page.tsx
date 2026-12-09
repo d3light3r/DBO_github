@@ -27,7 +27,9 @@ export default async function ShiftDetail({
 }) {
   const { id: stationId, shiftId: id } = await params;
   const { emp: me, station } = await requireStationPage(stationId);
-  const back = new URLSearchParams(await searchParams).toString();
+  const q = await searchParams;
+  const fromControl = q.back === "control";
+  const back = new URLSearchParams({ ...(q.from ? { from: q.from } : {}), ...(q.to ? { to: q.to } : {}) }).toString();
   const db = createAdminClient();
   const { data } = await db.from("station_shifts").select("*").eq("id", id).eq("branch_id", station.id).maybeSingle();
   const s = data as StationShift | null;
@@ -58,7 +60,9 @@ export default async function ShiftDetail({
 
   return (
     <div className="max-w-4xl space-y-6">
-      <Link href={`/station/${station.id}/report?${back}`} className="text-sm text-brand">← Тайлан</Link>
+      <Link href={fromControl ? `/station/control?${back}` : `/station/${station.id}/report?${back}`} className="text-sm text-brand">
+        {fromControl ? "← ШТС хяналт" : "← Ээлжийн тайлан"}
+      </Link>
       <div>
         <h2 className="text-lg font-bold">Ээлжийн дэлгэрэнгүй</h2>
         <p className="text-sm text-gray-500">
@@ -139,7 +143,7 @@ export default async function ShiftDetail({
               return (
                 <tr key={m.id}>
                   <td>{m.tank?.name} <span className="text-xs text-gray-400">· {m.tank?.fuel?.name}</span></td>
-                  <td className="text-right tabular-nums">{fmtLiters(m.book_liters)}</td>
+                  <td className="text-right tabular-nums">{m.book_liters == null ? <span className="text-xs text-gray-400">анхны хэмжилт</span> : fmtLiters(m.book_liters)}</td>
                   <td className="text-right tabular-nums">{fmtLiters(Number(m.liters))}</td>
                   <td className={`text-right tabular-nums ${diff != null && diff < 0 ? "text-brand" : ""}`}>{diff == null ? "—" : fmtLiters(diff)}</td>
                 </tr>
