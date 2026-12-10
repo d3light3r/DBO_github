@@ -104,6 +104,12 @@ type LineRow = {
   temp_c: number | null;
 };
 
+/** ААНБ-ийн нэг багцын хариу: HTTP код (сүлжээний алдаа бол null) ба хариуны бие (текст) */
+export type AanbResponse = { batch: number; rows: number; status: number | null; body: string };
+
+/** Илгээлтийн түүхэнд хадгалах нэг мөр */
+export type SentRow = { station: string; tank_no: string; product: string; measured_at: string; volume_l: number; mass_kg: number; density: number | null; status: string };
+
 export type SendResult = { total: number; accepted: number; rejected: number; note: string };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -223,6 +229,8 @@ export async function sendPending(orgId: string, opts: { auto?: boolean } = {}):
   let rejected = 0;
   let note = "";
   let tok: string | null = null;
+  // ААНБ-ээс ирсэн хариу (багц бүрээр) — «Илгээсэн түүх»-д яг байгаагаар нь харуулна
+  const responses: AanbResponse[] = [];
   const stamp = ubStamp(now);
   for (let b = 0; b < readings.length; b += BATCH) {
     const batch = readings.slice(b, b + BATCH);
@@ -249,10 +257,12 @@ export async function sendPending(orgId: string, opts: { auto?: boolean } = {}):
       // Төлөв хоосон үлдэнэ → дараагийн удаа дахин илгээнэ
       meta.slice(b).forEach((m) => { m.failed = true; });
       note += `${(e as Error).message} `;
+      responses.push({ batch: b / BATCH + 1, rows: batch.length, status: null, body: `Сүлжээний алдаа: ${(e as Error).message}` });
       break;
     }
     const code = res!.status;
     const text = await res!.text();
+    responses.push({ batch: b / BATCH + 1, rows: batch.length, status: code, body: text.slice(0, 50_000) });
     if (code >= 200 && code < 300) {
       const body = JSON.parse(text || "{}") as { rejected?: { index: number; reason_code?: string; field?: string; message?: string }[] };
       const rej = new Map((body.rejected ?? []).map((x) => [x.index, x]));
@@ -289,14 +299,27 @@ export async function sendPending(orgId: string, opts: { auto?: boolean } = {}):
     }
   }
   note = note.trim();
-  await db.from("aanb_send_log").insert({
+  const logRow = {
     organization_id: orgId,
     total: readings.length,
     accepted,
     rejected,
     note: note || (readings.length ? "OK" : "Илгээх шинэ мөр алга"),
     ...(opts.auto ? { auto: true } : {}),
-  });
+  };
+  // Энэ удаад илгээсэн мөрүүд (хүн уншихаар) — «Илгээсэн түүх»-д
+  const sentRows: SentRow[] = meta.map((m, i) => ({
+    station: m.station,
+    tank_no: m.tank_no,
+    product: m.product,
+    measured_at: m.measured_at,
+    volume_l: readings[i]?.fuel_volume_l ?? m.volume_l,
+    mass_kg: readings[i]?.mass_kg ?? m.mass_kg,
+    density: readings[i]?.density_kg_m3 ?? null,
+    status: status.get(`${m.source}:${m.id}`) ?? "ИЛГЭЭГДЭЭГҮЙ (дараа дахин илгээнэ)",
+  }));
+  const { error: logErr } = await db.from("aanb_send_log").insert({ ...logRow, response: responses, readings: sentRows });
+  if (logErr) await db.from("aanb_send_log").insert(logRow); // 0023-аас өмнөх бааз (response багана алга)
   await postTeams(s, meta, accepted, rejected, note, now).catch(() => {});
   return { total: readings.length, accepted, rejected, note };
 }

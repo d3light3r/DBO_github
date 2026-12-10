@@ -18,7 +18,7 @@ async function ownStation(orgId: string, id: string) {
 
 const PAGE = "/admin/settings/aanb";
 
-// ---------------- ААНБ: станцын код, агуулах эсэх, савны дугаар ----------------
+// ---------------- ААНБ: станцын код, агуулах эсэх ----------------
 export async function saveStationAanb(f: FormData) {
   const me = await requireAdmin();
   const db = createAdminClient();
@@ -29,14 +29,7 @@ export async function saveStationAanb(f: FormData) {
     .update({ aanb_code: s(f, "aanb_code").slice(0, 30) || null, is_depot: f.get("is_depot") === "on" })
     .eq("id", stationId)
     .eq("organization_id", me.organization_id);
-  const { data: tanks } = await db.from("station_tanks").select("id").eq("branch_id", stationId);
-  for (const t of tanks ?? []) {
-    const key = `tank_no_${t.id}`;
-    if (!f.has(key)) continue;
-    const no = s(f, key);
-    if (no && !/^\d{1,10}$/.test(no)) continue; // ААНБ: зөвхөн цифр
-    await db.from("station_tanks").update({ tank_no: no || null }).eq("id", t.id).eq("branch_id", stationId);
-  }
+  // Савны дугаарыг (tank_no) зөвхөн ШТС тохиргооноос засна (давхардлын шалгалттай)
   revalidatePath(PAGE);
   revalidatePath("/station", "layout");
 }

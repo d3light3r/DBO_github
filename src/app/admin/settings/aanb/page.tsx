@@ -1,10 +1,86 @@
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { apiHost, envAuth, loadAanbSettings, previewPending } from "@/lib/aanb";
+import Link from "next/link";
+import { apiHost, envAuth, loadAanbSettings, previewPending, type AanbResponse, type SentRow } from "@/lib/aanb";
 import { DEFAULT_AUTO_TIME, nextAutoRun } from "@/lib/aanb-schedule";
 import { fmtDate, fmtDateTime } from "@/lib/time";
 import { saveAanbSettings, saveStationAanb } from "./actions";
 import { AanbAutoForm, AanbButtons } from "./aanb-buttons";
+
+/** HTTP кодын утга (хүн уншихаар) */
+function httpMeaning(code: number | null): string {
+  if (code == null) return "Сервертэй холбогдож чадсангүй";
+  if (code >= 200 && code < 300) return "Амжилттай хүлээн авсан";
+  const m: Record<number, string> = {
+    400: "Буруу хүсэлт (өгөгдлийн хэлбэр буруу)",
+    401: "Нэвтрэх эрх (token) хүчингүй",
+    403: "Эрхгүй",
+    404: "Хаяг олдсонгүй",
+    409: "Давхардсан",
+    413: "Хэт их өгөгдөл",
+    422: "Өгөгдөл шалгалтад тэнцээгүй",
+    429: "Хэт олон хүсэлт — түр хүлээх",
+    500: "ААНБ-ийн серверийн алдаа",
+    502: "ААНБ-ийн сервер хариу өгөөгүй",
+    503: "ААНБ-ийн сервер түр ажиллахгүй",
+  };
+  return m[code] ?? (code >= 500 ? "ААНБ-ийн серверийн алдаа" : "Алдаа");
+}
+
+type Rejected = { index?: number; reason_code?: string; field?: string; message?: string };
+
+/** ААНБ-ийн нэг хариу: HTTP код, ойлгомжтой тайлбар, түүхий код */
+function ResponseView({ r }: { r: AanbResponse }) {
+  let json: unknown = null;
+  try {
+    json = r.body ? JSON.parse(r.body) : null;
+  } catch {
+    json = null;
+  }
+  const obj = json && typeof json === "object" && !Array.isArray(json) ? (json as Record<string, unknown>) : null;
+  const rejected = obj && Array.isArray(obj.rejected) ? (obj.rejected as Rejected[]) : [];
+  // Энгийн утгатай талбарууд (тоо, текст) — шууд уншихаар
+  const simple = obj ? Object.entries(obj).filter(([, v]) => v == null || ["string", "number", "boolean"].includes(typeof v)) : [];
+  const ok = r.status != null && r.status >= 200 && r.status < 300;
+  return (
+    <div className="mt-1 space-y-1 rounded-lg bg-gray-50 p-2 text-xs">
+      <p>
+        {r.batch > 1 || r.rows ? <span className="text-gray-500">Багц {r.batch} ({r.rows} мөр) · </span> : null}
+        <b className={ok ? "text-emerald-700" : "text-brand"}>HTTP {r.status ?? "—"}</b> — {httpMeaning(r.status)}
+      </p>
+      {simple.length > 0 && (
+        <ul className="space-y-0.5">
+          {simple.map(([k, v]) => (
+            <li key={k}><span className="text-gray-500">{k}:</span> {String(v)}</li>
+          ))}
+        </ul>
+      )}
+      {obj && (
+        <p className={rejected.length ? "text-brand" : "text-emerald-700"}>
+          {rejected.length ? `Татгалзсан ${rejected.length} мөр:` : "Татгалзсан мөр алга."}
+        </p>
+      )}
+      {rejected.length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-4 text-brand">
+          {rejected.map((x, i) => (
+            <li key={i}>
+              {x.index != null && <>#{x.index + 1} мөр · </>}
+              {[x.reason_code, x.field && `талбар: ${x.field}`, x.message].filter(Boolean).join(" · ")}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!obj && r.body && <p className="whitespace-pre-wrap break-all">{r.body.slice(0, 2000)}</p>}
+      <details>
+        <summary className="cursor-pointer text-gray-500">Түүхий хариу (код)</summary>
+        <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-white p-2">{json != null ? JSON.stringify(json, null, 2) : r.body || "(хоосон)"}</pre>
+      </details>
+    </div>
+  );
+}
+
+/** ISO цагийг УБ огноо болгож n хоног нэмнэ (түүхийн хуудсын шүүлтэд) */
+const fmtUb = (iso: string, n: number) => new Date(new Date(iso).getTime() + 8 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
 
 /** Хүсэлтийн үеийн цаг (серверт нэг удаа рендерлэнэ) */
 const nowDate = () => new Date();
@@ -192,7 +268,8 @@ export default async function AanbSettingsPage() {
       {/* ---- Станц, савны код ---- */}
       <section className="card space-y-3">
         <h2 className="font-semibold">⛽ Станцын код, савны дугаар</h2>
-        <p className="text-xs text-gray-500">ААНБ-д бүртгэлтэй station_code, tank_no-той яг ижил бичнэ. Савны дугаар зөвхөн цифр («03» = «3»). Хоосон бол савны нэрнээс тоо авна.</p>
+        <p className="text-xs text-gray-500">ААНБ-д бүртгэлтэй station_code-той яг ижил бичнэ. «Агуулах» = борлуулалтгүй сав (нефть бааз): зөвхөн савны хэмжилт бичнэ.
+          Савны дугаар (tank_no) ШТС тохиргоонд хадгалагддаг — энд зөвхөн харуулна, <a href="/admin/settings/station" className="text-brand underline">ШТС тохиргооноос засна →</a></p>
         <div className="grid gap-3 md:grid-cols-2">
           {stations.map((x) => {
             const my = tanks.filter((t) => t.branch_id === x.id && t.is_active);
@@ -208,10 +285,14 @@ export default async function AanbSettingsPage() {
                   <label className="flex items-center gap-1 text-xs"><input type="checkbox" name="is_depot" defaultChecked={x.is_depot} className="accent-brand" />Агуулах</label>
                 </div>
                 {my.map((t) => (
-                  <label key={t.id} className="grid grid-cols-[1fr_6rem] items-center gap-2">
+                  <div key={t.id} className="flex items-center justify-between gap-2">
                     <span>{t.name} <span className="text-xs text-gray-400">· {t.fuel?.name ?? ""}</span></span>
-                    <input name={`tank_no_${t.id}`} defaultValue={t.tank_no ?? ""} className="input py-1 text-right" placeholder={t.name.match(/\d+/)?.[0] ?? ""} inputMode="numeric" pattern="\d{1,10}" title="Зөвхөн цифр" />
-                  </label>
+                    {t.tank_no ? (
+                      <span className="tabular-nums text-gray-600">tank_no <b>{t.tank_no}</b></span>
+                    ) : (
+                      <span className="text-xs text-brand">дугаар алга — ШТС тохиргоонд бичнэ</span>
+                    )}
+                  </div>
                 ))}
                 {my.length === 0 && <p className="text-xs text-gray-400">Сав алга — ШТС апп → станц → Тохиргоо-оос нэмнэ.</p>}
                 <button className="btn-ghost px-3 py-1 text-xs">Хадгалах</button>
@@ -242,7 +323,10 @@ export default async function AanbSettingsPage() {
 
         {/* ---- Лог ---- */}
         <section className="card space-y-2">
-          <h2 className="font-semibold">🧾 Илгээсэн түүх</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold">🧾 Илгээсэн түүх</h2>
+            <Link href="/admin/settings/aanb/history" className="text-xs text-brand underline">Бүх илгээсэн мэдээлэл, хайх →</Link>
+          </div>
           <ul className="divide-y divide-gray-100 text-sm">
             {(logs ?? []).map((l) => (
               <li key={l.id} className="py-1.5">
@@ -251,6 +335,33 @@ export default async function AanbSettingsPage() {
                   <span className="text-xs">{l.total} мөр · ✅ {l.accepted} · ❌ {l.rejected}</span>
                 </div>
                 {l.note && l.note !== "OK" && <p className="text-xs text-gray-500">{l.note}</p>}
+                {Array.isArray(l.readings) && l.readings.length > 0 && (
+                  <details className="mt-1 text-xs">
+                    <summary className="cursor-pointer text-gray-600">Илгээсэн мэдээлэл ({l.readings.length} мөр)</summary>
+                    <ul className="mt-1 divide-y divide-gray-100 rounded-lg bg-gray-50 px-2">
+                      {(l.readings as SentRow[]).map((r, i) => (
+                        <li key={i} className="flex justify-between gap-2 py-1">
+                          <span>
+                            {r.station} · Сав {r.tank_no || "?"} {r.product}: {Number(r.volume_l).toLocaleString("en-US")} л / {Number(r.mass_kg).toLocaleString("en-US")} кг
+                            {r.density != null && <> · {r.density} кг/м³</>}
+                            <span className="block text-gray-400">хэмжсэн {fmtDateTime(r.measured_at)}</span>
+                          </span>
+                          <span className={`shrink-0 text-right ${statusCls(r.status)}`}>{r.status}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {!l.readings && l.total > 0 && (
+                  <Link href={`/admin/settings/aanb/history?${new URLSearchParams({ from: fmtUb(l.ran_at, -7), to: fmtUb(l.ran_at, 0) })}`} className="text-[11px] text-brand underline">
+                    Энэ үед илгээсэн мэдээллийг харах →
+                  </Link>
+                )}
+                {Array.isArray(l.response) && l.response.length > 0 ? (
+                  (l.response as AanbResponse[]).map((r, i) => <ResponseView key={i} r={r} />)
+                ) : l.total > 0 ? (
+                  <p className="text-[11px] text-gray-400">ААНБ-ийн хариу хадгалагдаагүй (хариу хадгалдаг болохоос өмнө илгээсэн)</p>
+                ) : null}
               </li>
             ))}
             {(logs ?? []).length === 0 && <li className="py-1.5 text-gray-400">Одоогоор илгээгээгүй.</li>}
