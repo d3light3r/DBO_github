@@ -29,6 +29,7 @@ export const APPS = [
     desc: "Талон зарах, бүртгэл хянах, харилцагч, тохиргоо",
     perms: [
       { key: "talon.list", label: "Бүртгэл", desc: "Талоны жагсаалт, нэгтгэл, Excel татах" },
+      { key: "talon.search", label: "Талон шүүх", desc: "Бүх станцын ашигласан талоныг огноо, харилцагчаар шүүх, Excel татах" },
       { key: "talon.sell", label: "Зарах", desc: "Талон зарах, Excel-ээс импортлох" },
       { key: "talon.customers", label: "Харилцагч", desc: "Нэмэх, засах, импорт, нэгтгэх" },
       { key: "talon.backdate", label: "Нөхөж оруулах хязгаар", desc: "ШТС хэдэн хоног хойш нөхөж оруулахыг тохируулах" },
@@ -61,7 +62,7 @@ export const ROLE_DEFAULTS: Record<Role, Perm[]> = {
   admin: ALL_PERMS,
   manager: [
     "attendance.punch", "attendance.dashboard", "attendance.log", "attendance.approvals", "attendance.reports",
-    "talon.list", "talon.sell", "talon.customers", "station.talon.redeem", "station.talon.search", "station.measure",
+    "talon.list", "talon.search", "talon.sell", "talon.customers", "station.talon.redeem", "station.talon.search", "station.measure",
   ],
   employee: ["attendance.punch", "station.talon.redeem", "station.talon.search", "station.measure"],
 };
@@ -122,6 +123,7 @@ export const canTalonApp = (emp: WithPerms) => [...permsOf(emp)].some((p) => p.s
 export function talonHome(emp: WithPerms): string | null {
   const p = permsOf(emp);
   if (p.has("talon.list")) return "/talon";
+  if (p.has("talon.search")) return "/talon/search";
   if (p.has("talon.sell")) return "/talon/sell";
   if (p.has("talon.customers")) return "/talon/customers";
   if (p.has("talon.backdate")) return "/talon/backdate";
