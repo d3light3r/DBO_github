@@ -12,6 +12,7 @@ export default async function TalonAppLayout({ children }: { children: React.Rea
     [p.has("talon.sell"), { href: "/talon/sell", label: "Зарах", icon: "cash" }],
     [p.has("talon.customers"), { href: "/talon/customers", label: "Харилцагч", icon: "building" }],
     [p.has("talon.backdate"), { href: "/talon/backdate", label: "Нөхөж оруулах", icon: "calendar" }],
+    [p.has("talon.sell_backdate_limit"), { href: "/talon/sell-backdate", label: "Зарсныг нөхөх", icon: "calendar" }],
     [p.has("talon.undo"), { href: "/talon/undo", label: "Алдаа засах", icon: "undo" }],
   ];
   const items = all.filter(([ok]) => ok).map(([, i]) => i);

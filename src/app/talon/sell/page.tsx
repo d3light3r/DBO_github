@@ -2,6 +2,7 @@ import { requirePerm } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { customerLabel, fmtMoney, groupRuns } from "@/lib/talon";
 import { addDays, fmtDate, fmtDateTime, todayUB } from "@/lib/time";
+import { sellMinDate } from "@/lib/talon-settings";
 import { SellForm } from "../talon-forms";
 import { TalonImportForm } from "./talon-import-form";
 
@@ -23,7 +24,7 @@ export default async function SellPage() {
   const me = await requirePerm("talon.sell", "/talon");
   const db = createAdminClient();
   const today = todayUB();
-  const [customers, recent] = await Promise.all([
+  const [customers, recent, minDate] = await Promise.all([
     loadCustomers(me.organization_id),
     db.from("talons")
       .select("serial, sold_date, sold_recorded_at, customer:customers(name, register), seller:employees!talons_sold_by_fkey(full_name)")
@@ -31,6 +32,7 @@ export default async function SellPage() {
       .gte("sold_recorded_at", `${addDays(today, -29)}T00:00:00+08:00`)
       .order("sold_recorded_at", { ascending: false })
       .limit(1000),
+    sellMinDate(me, today),
   ]);
   const rows = (recent.data ?? []) as unknown as Row[];
   // Нэг удаад зарсан дараалсан сериалуудыг нэг мөр болгоно
@@ -39,7 +41,7 @@ export default async function SellPage() {
   return (
     <div className="space-y-4">
     <div className="grid gap-4 lg:grid-cols-[400px_1fr]">
-      <SellForm customers={customers} today={today} />
+      <SellForm customers={customers} today={today} minDate={minDate} />
       <section className="card min-w-0">
         <h2 className="mb-2 font-semibold">Сүүлийн 30 хоногт зарсан</h2>
         {runs.length === 0 ? (

@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { saveTalonSettings, sellTalons, undoTalons, type FormState } from "./actions";
+import { saveSellBackdate, saveTalonSettings, sellTalons, undoTalons, type FormState } from "./actions";
 import { FormMessage } from "@/components/form-message";
 import { TalonRangeFields } from "@/components/talon-range-fields";
 import { CustomerPicker } from "@/components/customer-picker";
 
 type Customer = { id: string; name: string; register: string | null };
 
-export function SellForm({ customers, today }: { customers: Customer[]; today: string }) {
+export function SellForm({ customers, today, minDate }: { customers: Customer[]; today: string; minDate: string }) {
   // Амжилттай бол сериалын талбаруудыг цэвэрлэнэ (key солих)
   const [k, setK] = useState(0);
   const [state, action, pending] = useActionState(async (prev: FormState, f: FormData) => {
@@ -29,7 +29,14 @@ export function SellForm({ customers, today }: { customers: Customer[]; today: s
       <TalonRangeFields key={k} />
       <div>
         <label className="label">Зарсан огноо</label>
-        <input type="date" className="input cursor-not-allowed bg-gray-100 text-gray-500" value={today} disabled readOnly />
+        {minDate < today ? (
+          <>
+            <input type="date" name="sold_date" className="input" defaultValue={today} min={minDate} max={today} required />
+            <p className="mt-1 text-xs text-gray-500">Өмнөх өдөр зарсныг нөхөж бүртгэж болно: {minDate.replaceAll("-", ".")} – {today.replaceAll("-", ".")}</p>
+          </>
+        ) : (
+          <input type="date" className="input cursor-not-allowed bg-gray-100 text-gray-500" value={today} disabled readOnly />
+        )}
       </div>
       <FormMessage state={state} />
       <button className="btn-primary w-full" disabled={pending}>{pending ? "Бүртгэж байна..." : "Зарсныг бүртгэх"}</button>
@@ -46,6 +53,25 @@ export function SettingsForm({ backdateDays }: { backdateDays: number | null }) 
         <label className="label">Хэдэн өдрөөр нөхөж оруулахыг зөвшөөрөх</label>
         <input type="number" name="backdate_days" min={0} max={365} className="input" defaultValue={backdateDays ?? ""} placeholder="Хоосон = зөвхөн тухайн өдөр" />
         <p className="mt-1 text-xs text-gray-500">Жишээ нь 3 бол ажилтан өнөөдрөөс 3 хоногийн өмнөх огноогоор оруулж болно. Тохируулаагүй бол тухайн өдрөөр нь бүртгэнэ.</p>
+      </div>
+      <FormMessage state={state} />
+      <button className="btn-primary" disabled={pending}>Хадгалах</button>
+    </form>
+  );
+}
+
+export function SellBackdateForm({ days }: { days: number | null }) {
+  const [state, action, pending] = useActionState(saveSellBackdate, null);
+  return (
+    <form action={action} className="card space-y-3">
+      <h2 className="font-semibold">Зарсныг нөхөж бүртгэх хязгаар</h2>
+      <div>
+        <label className="label">Хэдэн өдрөөр нөхөж бүртгэхийг зөвшөөрөх</label>
+        <input type="number" name="sell_backdate_days" min={0} max={365} className="input" defaultValue={days ?? ""} placeholder="Хоосон = зөвхөн тухайн өдөр" />
+        <p className="mt-1 text-xs text-gray-500">
+          Жишээ нь 3 бол «Зарсныг нөхөж бүртгэх» эрхтэй ажилтан талон зарахдаа өнөөдрөөс 3 хоногийн өмнөх огноог сонгож болно. Эрхгүй ажилтан үргэлж тухайн
+          өдрөөр зарна. Эрхийг Тохиргоо → Апп эрх → Талон апп-аас онооно.
+        </p>
       </div>
       <FormMessage state={state} />
       <button className="btn-primary" disabled={pending}>Хадгалах</button>

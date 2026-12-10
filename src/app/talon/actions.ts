@@ -6,7 +6,9 @@ import { requirePerm } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { describeRanges, parseTalonForm, talonDbError } from "@/lib/talon";
 import { talonRpc } from "@/lib/talon-db";
-import { todayUB } from "@/lib/time";
+import { addDays, fmtDate, todayUB } from "@/lib/time";
+import { can } from "@/lib/permissions";
+import { sellMinDate } from "@/lib/talon-settings";
 import { MAX_IMPORT, nameKey, parseCustomerPaste, registerKey } from "@/lib/customer-import";
 import { customerMatcher, MAX_TALON_IMPORT, newCustomerKey, parseTalonPaste, type CustomerRef } from "@/lib/talon-import";
 
@@ -189,8 +191,17 @@ export async function sellTalons(_p: FormState, f: FormData): Promise<FormState>
   if ("error" in parsed) return { ok: false, message: parsed.error };
   const customer = s(f, "customer_id");
   if (!customer) return { ok: false, message: "Харилцагч сонгоно уу." };
-  // Зарсан огноо үргэлж өнөөдөр (өөр өдөр сонгохгүй)
-  const soldDate = todayUB();
+  // Зарсан огноо: анхдагч өнөөдөр. «Зарсныг нөхөж бүртгэх» эрхтэй бол тохируулсан хоног хүртэл өмнөх өдөр
+  const today = todayUB();
+  let soldDate = today;
+  const picked = s(f, "sold_date");
+  if (picked && picked !== today) {
+    if (!can(me, "talon.sell_backdate")) return { ok: false, message: "Өмнөх өдрөөр нөхөж бүртгэх эрхгүй байна. Зөвхөн өнөөдрөөр зарна." };
+    const min = await sellMinDate(me, today);
+    if (!isDate(picked) || picked > today || picked < min)
+      return { ok: false, message: min < today ? `Зарсан огноо ${fmtDate(min)} – ${fmtDate(today)} хооронд байна.` : "Нөхөж бүртгэх хоног тохируулаагүй байна. Зөвхөн өнөөдрөөр зарна." };
+    soldDate = picked;
+  }
 
   const { data, error } = await talonRpc("sell", parsed.ranges, {
     p_org: me.organization_id,
@@ -222,6 +233,32 @@ export async function saveTalonSettings(_p: FormState, f: FormData): Promise<For
   return {
     ok: true,
     message: days ? `Ажилтнууд ${days} хоног хүртэл нөхөж оруулах боломжтой боллоо.` : "Зөвхөн тухайн өдрөөр оруулна.",
+  };
+}
+
+// ---------------- Тохиргоо: зарсныг нөхөж бүртгэх хязгаар ----------------
+export async function saveSellBackdate(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requirePerm("talon.sell_backdate_limit", "/talon");
+  const raw = s(f, "sell_backdate_days");
+  const days = raw === "" ? null : Math.trunc(Number(raw));
+  if (days != null && (!Number.isFinite(days) || days < 0 || days > 365))
+    return { ok: false, message: "0–365 хоорондох тоо оруулна уу (хоосон бол зөвхөн тухайн өдөр)." };
+  const { error } = await createAdminClient()
+    .from("talon_settings")
+    .upsert({ organization_id: me.organization_id, sell_backdate_days: days, updated_by: me.id, updated_at: new Date().toISOString() });
+  if (error)
+    return {
+      ok: false,
+      message: error.message.includes("sell_backdate_days")
+        ? "Баазад sell_backdate_days багана алга. supabase/migrations/0020_talon_sell_backdate.sql-ийг Supabase SQL Editor дээр ажиллуулна уу."
+        : error.message,
+    };
+  revalidatePath("/talon", "layout");
+  return {
+    ok: true,
+    message: days
+      ? `«Зарсныг нөхөж бүртгэх» эрхтэй ажилтнууд ${days} хоног хүртэл өмнөх огноогоор (${fmtDate(addDays(todayUB(), -days))}-аас) зарж бүртгэнэ.`
+      : "Бүгд зөвхөн тухайн өдрөөр зарна.",
   };
 }
 

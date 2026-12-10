@@ -32,6 +32,8 @@ export const APPS = [
       { key: "talon.sell", label: "Зарах", desc: "Талон зарах, Excel-ээс импортлох" },
       { key: "talon.customers", label: "Харилцагч", desc: "Нэмэх, засах, импорт, нэгтгэх" },
       { key: "talon.backdate", label: "Нөхөж оруулах хязгаар", desc: "ШТС хэдэн хоног хойш нөхөж оруулахыг тохируулах" },
+      { key: "talon.sell_backdate", label: "Зарсныг нөхөж бүртгэх", desc: "Талон зарахад өмнөх өдрийн огноо сонгох (хязгаар дотор)" },
+      { key: "talon.sell_backdate_limit", label: "Зарсныг нөхөх хязгаар", desc: "Зарсныг хэдэн хоног хойш нөхөж бүртгэхийг тохируулах" },
       { key: "talon.undo", label: "Алдаа засах", desc: "Зарсан / оруулсан бүртгэлийг буцаах" },
     ],
   },
@@ -123,6 +125,7 @@ export function talonHome(emp: WithPerms): string | null {
   if (p.has("talon.sell")) return "/talon/sell";
   if (p.has("talon.customers")) return "/talon/customers";
   if (p.has("talon.backdate")) return "/talon/backdate";
+  if (p.has("talon.sell_backdate_limit")) return "/talon/sell-backdate";
   if (p.has("talon.undo")) return "/talon/undo";
   return null;
 }
