@@ -7,5 +7,5 @@ export default async function MyAttendanceLayout({ children }: { children: React
   const emp = await getCurrentEmployee();
   // Ирц бүртгүүлэх эрхгүй бол эхний эрхтэй хуудас руу (Профайл хэнд ч нээлттэй)
   if (!can(emp, "attendance.punch")) redirect(homeFor(emp));
-  return <div className="space-y-4">{children}</div>;
+  return <div className="max-w-2xl space-y-4">{children}</div>;
 }

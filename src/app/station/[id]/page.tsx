@@ -96,7 +96,7 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
             <h2 className="font-semibold">Түлш хүлээн авах</h2>
             <ReceiptForm stationId={station.id} tanks={tankViews} />
             {receipts.length > 0 && (
-              <ul className="divide-y divide-gray-100 border-t border-gray-100 text-sm">
+              <ul className="max-w-2xl divide-y divide-gray-100 border-t border-gray-100 text-sm">
                 {receipts.map((r) => (
                   <li key={r.id} className="flex justify-between py-1.5">
                     <span>{tankName.get(r.tank_id)}{r.doc_no && <span className="text-xs text-gray-400"> · №{r.doc_no}</span>}</span>
@@ -115,6 +115,8 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
         <OpenShiftForm stationId={station.id} nozzles={nozzleViews} tanks={tankViews} staff={staff} defaultAttendants={[emp.id]} lastEnd={lastEnd} handoverExpected={Number(lastClosed?.handover_cash ?? 0)} />
       )}
 
+      {/* Том дэлгэцэнд хоёр карт зэрэгцэнэ: мөрийн нэр, утга хоорондоо ойр байна */}
+      <div className="grid items-start gap-4 xl:grid-cols-2">
       {tankViews.length > 0 && (
         <section className="card">
           <h2 className="mb-2 text-sm font-semibold">Савны үлдэгдэл (дансаар)</h2>
@@ -155,6 +157,7 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
           </ul>
         </section>
       )}
+      </div>
     </>
   );
 }

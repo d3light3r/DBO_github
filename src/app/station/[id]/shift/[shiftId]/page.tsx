@@ -155,7 +155,7 @@ export default async function ShiftDetail({
       </section>
 
       {receipts.length > 0 && (
-        <section className="card text-sm">
+        <section className="card max-w-3xl text-sm">
           <h2 className="mb-2 font-semibold">Энэ ээлжид хүлээн авсан түлш</h2>
           <ul className="divide-y divide-gray-100">
             {receipts.map((r) => (

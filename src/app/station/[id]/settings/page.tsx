@@ -17,7 +17,7 @@ export default async function StationSettingsPage({ params }: { params: Promise<
   return (
     <div className="space-y-4">
       {/* ---- Ажилтан (Ажилтан хэсгээс салбар сонгож ононо) ---- */}
-      <section className="card space-y-2">
+      <section className="card max-w-2xl space-y-2">
         <h2 className="font-semibold">👥 Энэ ШТС-ийн ажилтан ({staff.length})</h2>
         <ul className="divide-y divide-gray-100 text-sm">
           {staff.map((e) => (

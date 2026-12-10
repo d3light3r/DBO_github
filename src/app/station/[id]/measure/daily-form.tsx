@@ -237,25 +237,27 @@ export function DailyForm({
             <p className="rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-800">Энэ саванд хошуу тохируулаагүй тул зарлага 0. Удирдлага → ШТС тохиргоо → Хошуу.</p>
           )}
           {t.nozzles.length > 0 && (
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-gray-400">
-                <tr><th className="font-normal">Хошуу</th><th className="font-normal">Эхний заалт</th><th className="font-normal">Эцсийн заалт</th><th className="text-right font-normal">Гүйлт л</th></tr>
-              </thead>
-              <tbody>
-                {t.nozzles.map((n) => {
-                  const start = n.start ?? num(v[`start:${n.id}`]);
-                  const end = num(v[`end:${n.id}`]);
-                  return (
-                    <tr key={n.id}>
-                      <td className="py-1 pr-2">{n.name}</td>
-                      <td className="pr-2 tabular-nums">{n.start != null ? fmtN(n.start, 3) : cell(`start:${n.id}`, "эхний", "w-36")}</td>
-                      <td className="pr-2">{cell(`end:${n.id}`, "эцсийн", "w-36")}</td>
-                      <td className={`text-right tabular-nums ${fin(start) && fin(end) && end < start ? "text-brand" : ""}`}>{fin(start) && fin(end) ? fmtN(end - start, 3) : "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs text-gray-400">
+                  <tr><th className="font-normal">Хошуу</th><th className="font-normal">Эхний заалт</th><th className="font-normal">Эцсийн заалт</th><th className="text-right font-normal">Гүйлт л</th></tr>
+                </thead>
+                <tbody>
+                  {t.nozzles.map((n) => {
+                    const start = n.start ?? num(v[`start:${n.id}`]);
+                    const end = num(v[`end:${n.id}`]);
+                    return (
+                      <tr key={n.id}>
+                        <td className="py-1 pr-2">{n.name}</td>
+                        <td className="pr-2 tabular-nums">{n.start != null ? fmtN(n.start, 3) : cell(`start:${n.id}`, "эхний", "w-36")}</td>
+                        <td className="pr-2">{cell(`end:${n.id}`, "эцсийн", "w-36")}</td>
+                        <td className={`text-right tabular-nums ${fin(start) && fin(end) && end < start ? "text-brand" : ""}`}>{fin(start) && fin(end) ? fmtN(end - start, 3) : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
 
           {/* Залин, орлого */}
@@ -362,7 +364,7 @@ export function DailyForm({
 
       {/* ---- Нийт ---- */}
       {!depot && (
-        <section className="card grid gap-2 text-sm md:grid-cols-2">
+        <section className="card grid max-w-3xl gap-2 text-sm md:grid-cols-2">
           <dl className="space-y-1">
             <div className="flex justify-between"><dt>Нийт борлуулалт</dt><dd className="tabular-nums">{fmt2(totals.sales)}</dd></div>
             <div className="flex justify-between"><dt>Бэлэн бус (хасах)</dt><dd className="tabular-nums">− {fmt2(totals.nonCash)}</dd></div>

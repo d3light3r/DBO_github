@@ -83,7 +83,7 @@ export default async function MeasurePage({ params, searchParams }: { params: Pr
       )}
 
       {reports.length > 0 && (
-        <section className="card">
+        <section className="card max-w-3xl">
           <h2 className="mb-2 text-sm font-semibold">Сүүлийн тайлангууд</h2>
           <ul className="divide-y divide-gray-100 text-sm">
             {reports.map((r) => (

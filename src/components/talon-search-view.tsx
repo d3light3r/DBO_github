@@ -109,7 +109,7 @@ export async function TalonSearchView({
         {r.notice && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">⚠️ {r.notice}</p>}
       </section>
 
-      <section className="card">
+      <section className="card max-w-2xl overflow-x-auto">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Нийлбэр · {period}{stationName ? ` · ${stationName}` : ""}</h2>
           {excel && sumCnt > 0 && <a href={excel} className="btn-ghost text-sm">⬇ Excel татах</a>}
@@ -176,7 +176,7 @@ export async function TalonSearchView({
           </section>
         }
         talons={
-          <section className="card">
+          <section className="card max-w-3xl">
             <h2 className="mb-2 text-sm font-semibold">Оруулсан талон ({total}) · {period}</h2>
             {f.customer && (
               <p className="mb-2 text-xs">
