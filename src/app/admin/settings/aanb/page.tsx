@@ -19,17 +19,34 @@ export default async function AanbSettingsPage() {
   const me = await requireAdmin();
   const db = createAdminClient();
   const org = me.organization_id;
-  const [s, { data: logs }, preview, { data: st }, { data: tk }, { data: ln }] = await Promise.all([
+  const [s, { data: logs }, preview, { data: st }, { data: tk }, { data: ln }, { data: tm }] = await Promise.all([
     loadAanbSettings(org),
     db.from("aanb_send_log").select("*").eq("organization_id", org).order("ran_at", { ascending: false }).limit(15),
     previewPending(org),
     db.from("units").select("id, name, aanb_code, is_depot, is_active").eq("organization_id", org).eq("is_station", true).order("name"),
     db.from("station_tanks").select("id, branch_id, name, tank_no, is_active, fuel:fuel_types(name)").eq("organization_id", org).order("name"),
     db.from("measure_lines").select("report_id, branch_id, tank_no, product, volume_l, mass_kg, aanb_status, measured_at").eq("organization_id", org).order("measured_at", { ascending: false }).limit(30),
+    // Ээлж хаахад бичсэн хэмжилт («*» — 0022-оос өмнө aanb_status багана байхгүй ч алдаа гарахгүй)
+    db.from("tank_measurements").select("*, tank:station_tanks(name, tank_no, fuel:fuel_types(name))").eq("organization_id", org).order("measured_at", { ascending: false }).limit(30),
   ]);
   const stations = (st ?? []) as StationRow[];
   const tanks = (tk ?? []) as unknown as TankRow[];
-  const lines = (ln ?? []) as LineRow[];
+  type TmRow = { branch_id: string; liters: number; mass_kg: number | null; aanb_status?: string | null; measured_at: string; tank: { name: string; tank_no: string | null; fuel: { name: string } | null } | null };
+  const lines = [
+    ...((ln ?? []) as LineRow[]),
+    ...((tm ?? []) as unknown as TmRow[]).map((m) => ({
+      report_id: "",
+      branch_id: m.branch_id,
+      tank_no: m.tank?.tank_no || (m.tank?.name.match(/\d+/)?.[0] ?? ""),
+      product: m.tank?.fuel?.name ?? "",
+      volume_l: m.liters,
+      mass_kg: m.mass_kg ?? 0,
+      aanb_status: m.aanb_status ?? null,
+      measured_at: m.measured_at,
+    })),
+  ]
+    .sort((a, b) => b.measured_at.localeCompare(a.measured_at))
+    .slice(0, 30);
   const stName = new Map(stations.map((x) => [x.id, x.name]));
   const secretSet = !!process.env["AANB_CLIENT_SECRET"];
   const ea = envAuth();
@@ -139,7 +156,7 @@ export default async function AanbSettingsPage() {
         <table className="table text-xs">
           <thead>
             <tr>
-              <th>Станц</th><th>station_code</th><th>tank_no</th><th>Түлш</th><th>Хэмжсэн (measured_at)</th>
+              <th>Станц</th><th>Эх</th><th>station_code</th><th>tank_no</th><th>Түлш</th><th>Хэмжсэн (measured_at)</th>
               <th className="text-right">Литр</th><th className="text-right">Кг</th><th className="text-right">Нягт кг/м³</th>
               <th className="text-right">Өндөр мм</th><th className="text-right">°C</th><th>Төлөв</th>
             </tr>
@@ -148,6 +165,7 @@ export default async function AanbSettingsPage() {
             {items.map((i) => (
               <tr key={i.id} className={i.error ? "bg-red-50/60" : ""}>
                 <td>{i.station}</td>
+                <td className="text-gray-500">{i.source === "shift" ? "Ээлж хаасан" : "Өдрийн тайлан"}</td>
                 <td>{i.reading?.station_code ?? "—"}</td>
                 <td>{i.reading?.tank_no ?? (i.tank_no || "?")}</td>
                 <td>{i.product}</td>
@@ -160,7 +178,7 @@ export default async function AanbSettingsPage() {
                 <td className={i.error ? "text-brand" : "text-emerald-600"}>{i.error ?? "Илгээнэ"}</td>
               </tr>
             ))}
-            {items.length === 0 && <tr><td colSpan={11} className="py-4 text-center text-gray-400">Илгээх шинэ хэмжилт алга.</td></tr>}
+            {items.length === 0 && <tr><td colSpan={12} className="py-4 text-center text-gray-400">Илгээх шинэ хэмжилт алга.</td></tr>}
           </tbody>
         </table>
         {sendable.length > 0 && (
