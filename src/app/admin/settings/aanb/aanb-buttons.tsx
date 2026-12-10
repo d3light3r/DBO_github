@@ -1,7 +1,26 @@
 "use client";
 
 import { useActionState } from "react";
-import { sendAanbNow, testAanbToken } from "./actions";
+import { saveAanbAuto, sendAanbNow, testAanbToken } from "./actions";
+
+export function AanbAutoForm({ on, time }: { on: boolean; time: string }) {
+  const [st, action, pending] = useActionState(saveAanbAuto, null);
+  return (
+    <form action={action} className="space-y-2">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex items-center gap-1">
+          <input type="checkbox" name="auto_send" defaultChecked={on} className="accent-brand" />
+          Өдөр бүр автоматаар илгээх
+        </label>
+        <label className="flex items-center gap-1">
+          цаг <input type="time" name="auto_time" defaultValue={time} className="input w-28 py-1" required />
+        </label>
+        <button className="btn-ghost px-3 py-1 text-xs" disabled={pending}>{pending ? "Хадгалж байна…" : "Хадгалах"}</button>
+      </div>
+      {st && <p className={`rounded-lg px-3 py-2 text-sm ${st.ok ? "bg-emerald-50 text-emerald-700" : "bg-brand-soft text-brand"}`}>{st.message}</p>}
+    </form>
+  );
+}
 
 export function AanbButtons() {
   const [sendState, send, sending] = useActionState(sendAanbNow, null);

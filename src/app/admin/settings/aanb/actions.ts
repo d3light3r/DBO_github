@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchToken, loadAanbSettings, sendPending } from "@/lib/aanb";
+import { isHHMM } from "@/lib/aanb-schedule";
 
 /** ААНБ илгээлтийн тохиргоо — зөвхөн админ (Удирдлага → Тохиргоо → ААНБ илгээлт) */
 
@@ -38,6 +39,29 @@ export async function saveStationAanb(f: FormData) {
   }
   revalidatePath(PAGE);
   revalidatePath("/station", "layout");
+}
+
+// ---------------- ААНБ: автомат илгээлт ----------------
+export async function saveAanbAuto(_p: AanbActionState, f: FormData): Promise<AanbActionState> {
+  const me = await requireAdmin();
+  const on = f.get("auto_send") === "on";
+  const time = s(f, "auto_time");
+  if (!isHHMM(time)) return { ok: false, message: "Цагийг ЦЦ:ММ хэлбэрээр бичнэ үү (жнь 09:00)." };
+  const db = createAdminClient();
+  const { data: cur } = await db.from("aanb_settings").select("organization_id").eq("organization_id", me.organization_id).maybeSingle();
+  const row = { auto_send: on, auto_time: time, updated_at: new Date().toISOString() };
+  const { error } = cur
+    ? await db.from("aanb_settings").update(row).eq("organization_id", me.organization_id)
+    : await db.from("aanb_settings").insert({ organization_id: me.organization_id, ...row });
+  if (error)
+    return {
+      ok: false,
+      message: error.message.includes("auto_")
+        ? "Баазад автомат илгээлтийн багана алга. supabase/migrations/0021_aanb_auto_send.sql-ийг Supabase SQL Editor дээр ажиллуулна уу."
+        : error.message,
+    };
+  revalidatePath(PAGE);
+  return { ok: true, message: on ? `Өдөр бүр ${time}-д (УБ цаг) автоматаар илгээнэ.` : "Автомат илгээлт унтарлаа." };
 }
 
 // ---------------- ААНБ: байгууллагын тохиргоо ----------------

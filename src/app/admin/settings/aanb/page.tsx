@@ -1,9 +1,13 @@
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { apiHost, envAuth, loadAanbSettings } from "@/lib/aanb";
-import { fmtDateTime } from "@/lib/time";
+import { apiHost, envAuth, loadAanbSettings, previewPending } from "@/lib/aanb";
+import { DEFAULT_AUTO_TIME, nextAutoRun } from "@/lib/aanb-schedule";
+import { fmtDate, fmtDateTime } from "@/lib/time";
 import { saveAanbSettings, saveStationAanb } from "./actions";
-import { AanbButtons } from "./aanb-buttons";
+import { AanbAutoForm, AanbButtons } from "./aanb-buttons";
+
+/** Хүсэлтийн үеийн цаг (серверт нэг удаа рендерлэнэ) */
+const nowDate = () => new Date();
 
 type StationRow = { id: string; name: string; aanb_code: string | null; is_depot: boolean; is_active: boolean };
 type TankRow = { id: string; branch_id: string; name: string; tank_no: string | null; is_active: boolean; fuel: { name: string } | null };
@@ -15,10 +19,10 @@ export default async function AanbSettingsPage() {
   const me = await requireAdmin();
   const db = createAdminClient();
   const org = me.organization_id;
-  const [s, { data: logs }, { count: pending }, { data: st }, { data: tk }, { data: ln }] = await Promise.all([
+  const [s, { data: logs }, preview, { data: st }, { data: tk }, { data: ln }] = await Promise.all([
     loadAanbSettings(org),
     db.from("aanb_send_log").select("*").eq("organization_id", org).order("ran_at", { ascending: false }).limit(15),
-    db.from("measure_lines").select("id", { count: "exact", head: true }).eq("organization_id", org).is("aanb_status", null),
+    previewPending(org),
     db.from("units").select("id, name, aanb_code, is_depot, is_active").eq("organization_id", org).eq("is_station", true).order("name"),
     db.from("station_tanks").select("id, branch_id, name, tank_no, is_active, fuel:fuel_types(name)").eq("organization_id", org).order("name"),
     db.from("measure_lines").select("report_id, branch_id, tank_no, product, volume_l, mass_kg, aanb_status, measured_at").eq("organization_id", org).order("measured_at", { ascending: false }).limit(30),
@@ -29,6 +33,12 @@ export default async function AanbSettingsPage() {
   const stName = new Map(stations.map((x) => [x.id, x.name]));
   const secretSet = !!process.env["AANB_CLIENT_SECRET"];
   const ea = envAuth();
+  const items = preview.items;
+  const sendable = items.filter((i) => i.reading);
+  const blocked = items.length - sendable.length;
+  const autoTime = s?.auto_time ?? DEFAULT_AUTO_TIME;
+  const next = nextAutoRun({ auto_send: s?.auto_send, auto_time: autoTime, last_auto_date: s?.last_auto_date }, nowDate());
+  const lastAuto = (logs ?? []).find((l) => l.auto);
   return (
     <div className="space-y-4">
       <p className="text-sm text-gray-500">
@@ -39,11 +49,35 @@ export default async function AanbSettingsPage() {
         {/* ---- Илгээх ---- */}
         <section className="card space-y-3">
           <h2 className="font-semibold">📤 Илгээх</h2>
-          <p className="text-sm">Илгээгээгүй хэмжилт: <b>{pending ?? 0}</b> мөр</p>
-          <AanbButtons />
-          <p className="text-xs text-gray-500">
-            Өдөрт нэг удаа: «Одоо илгээх» эсвэл <code>/api/aanb/cron</code>-ийг хуваарьт дуудна. 7 хоногоос хуучин хэмжилтийг ААНБ хүлээж авахгүй.
+          <p className="text-sm">
+            Илгээх гэж буй: <b>{sendable.length}</b> мөр
+            {blocked > 0 && <span className="text-brand"> · илгээх боломжгүй {blocked} (доорх жагсаалтаас шалтгааныг харна)</span>}
           </p>
+          <AanbButtons />
+          <div className="space-y-2 border-t border-gray-100 pt-3">
+            <h3 className="text-sm font-semibold">⏰ Автомат илгээлт</h3>
+            <AanbAutoForm on={!!s?.auto_send} time={autoTime} />
+            <p className="text-sm">
+              Дараагийн илгээлт:{" "}
+              {!next ? (
+                <b className="text-gray-500">унтраастай</b>
+              ) : next.due ? (
+                <b className="text-amber-700">одоо (1 минутын дотор)</b>
+              ) : (
+                <b>{fmtDate(next.date)} {next.time}</b>
+              )}
+              {next && !next.due && <span className="text-gray-500"> · илгээгээгүй {sendable.length} мөр явна</span>}
+            </p>
+            {lastAuto && (
+              <p className="text-xs text-gray-500">
+                Сүүлд автоматаар: {fmtDateTime(lastAuto.ran_at)} · {lastAuto.total} мөр · ✅ {lastAuto.accepted} · ❌ {lastAuto.rejected}
+              </p>
+            )}
+            <p className="text-xs text-gray-500">
+              УБ цагаар. Програм (сервер) асаалттай үед минут тутам шалгана. Тэр цагт унтраастай байсан бол асахад тухайн өдрийн илгээлтийг нөхөж илгээнэ.
+              7 хоногоос хуучин хэмжилтийг ААНБ хүлээж авахгүй.
+            </p>
+          </div>
         </section>
 
         {/* ---- API тохиргоо ---- */}
@@ -93,6 +127,49 @@ export default async function AanbSettingsPage() {
           </form>
         </section>
       </div>
+
+      {/* ---- Илгээх гэж буй мэдээлэл (урьдчилан харах) ---- */}
+      <section className="card space-y-2 overflow-x-auto">
+        <h2 className="font-semibold">🔍 Илгээх гэж буй мэдээлэл ({items.length} мөр)</h2>
+        <p className="text-xs text-gray-500">
+          «Одоо илгээх» дарвал, эсвэл автомат цаг болоход яг энэ мөрүүд ААНБ руу явна (одоогоор юу ч илгээгээгүй). Зөвхөн доорх талбарууд явна — борлуулалт,
+          мөнгө, хошууны заалт, талон явахгүй.
+        </p>
+        {preview.error && <p className="rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">{preview.error}</p>}
+        <table className="table text-xs">
+          <thead>
+            <tr>
+              <th>Станц</th><th>station_code</th><th>tank_no</th><th>Түлш</th><th>Хэмжсэн (measured_at)</th>
+              <th className="text-right">Литр</th><th className="text-right">Кг</th><th className="text-right">Нягт кг/м³</th>
+              <th className="text-right">Өндөр мм</th><th className="text-right">°C</th><th>Төлөв</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((i) => (
+              <tr key={i.id} className={i.error ? "bg-red-50/60" : ""}>
+                <td>{i.station}</td>
+                <td>{i.reading?.station_code ?? "—"}</td>
+                <td>{i.reading?.tank_no ?? (i.tank_no || "?")}</td>
+                <td>{i.product}</td>
+                <td className="whitespace-nowrap">{i.reading?.measured_at ?? fmtDateTime(i.measured_at)}</td>
+                <td className="text-right tabular-nums">{i.reading?.fuel_volume_l ?? "—"}</td>
+                <td className="text-right tabular-nums">{i.reading?.mass_kg ?? "—"}</td>
+                <td className="text-right tabular-nums">{i.reading?.density_kg_m3 ?? "—"}</td>
+                <td className="text-right tabular-nums">{i.reading?.fuel_level_mm ?? "—"}</td>
+                <td className="text-right tabular-nums">{i.reading?.temperature_c ?? "—"}</td>
+                <td className={i.error ? "text-brand" : "text-emerald-600"}>{i.error ?? "Илгээнэ"}</td>
+              </tr>
+            ))}
+            {items.length === 0 && <tr><td colSpan={11} className="py-4 text-center text-gray-400">Илгээх шинэ хэмжилт алга.</td></tr>}
+          </tbody>
+        </table>
+        {sendable.length > 0 && (
+          <details className="text-xs">
+            <summary className="cursor-pointer text-gray-500">ААНБ руу явах JSON (яг илгээх хэлбэрээр)</summary>
+            <pre className="mt-2 max-h-80 overflow-auto rounded-lg bg-gray-50 p-3">{JSON.stringify({ readings: sendable.map((i) => i.reading) }, null, 2)}</pre>
+          </details>
+        )}
+      </section>
 
       {/* ---- Станц, савны код ---- */}
       <section className="card space-y-3">
@@ -152,7 +229,7 @@ export default async function AanbSettingsPage() {
             {(logs ?? []).map((l) => (
               <li key={l.id} className="py-1.5">
                 <div className="flex justify-between">
-                  <span className="text-xs text-gray-500">{fmtDateTime(l.ran_at)}</span>
+                  <span className="text-xs text-gray-500">{fmtDateTime(l.ran_at)}{l.auto ? " · автомат" : ""}</span>
                   <span className="text-xs">{l.total} мөр · ✅ {l.accepted} · ❌ {l.rejected}</span>
                 </div>
                 {l.note && l.note !== "OK" && <p className="text-xs text-gray-500">{l.note}</p>}

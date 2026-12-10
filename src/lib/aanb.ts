@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "./supabase/admin";
+import { isAutoDue, ubNow, type AutoCfg } from "./aanb-schedule";
 import { fmt2, toReading, type AanbReading, type Extras } from "./measure-calc";
 
 /** ААНБ API (api.petroleum.mrpam.gov.mn) руу савны хэмжилт илгээх. Apps Script-ийн dailySend / run_-ийг хөрвүүлсэн. */
@@ -14,6 +15,10 @@ export type AanbSettings = {
   show_level: boolean;
   show_sg: boolean;
   show_temp: boolean;
+  /** 0021: өдөр бүр автоматаар илгээх */
+  auto_send?: boolean;
+  auto_time?: string;
+  last_auto_date?: string | null;
 };
 
 const BATCH = 500;
@@ -104,13 +109,20 @@ export type SendResult = { total: number; accepted: number; rejected: number; no
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ubStamp = (d: Date) => new Date(d.getTime() + 8 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
 
-/** Илгээгээгүй бүх мөрийг ААНБ руу илгээж, төлөвийг бичнэ. Лог, Teams мэдэгдэл. */
-export async function sendPending(orgId: string): Promise<SendResult> {
+/** Илгээх дараалалд буй мөр: ААНБ руу явах яг тэр reading, эсвэл илгээх боломжгүй шалтгаан */
+export type PendingItem = {
+  id: string;
+  station: string;
+  tank_no: string;
+  product: string;
+  measured_at: string;
+  reading?: AanbReading;
+  error?: string;
+};
+
+/** Илгээгээгүй мөрүүдийг уншиж, API-ийн хэлбэрт оруулна (илгээхгүй) */
+async function collectPending(orgId: string, s: AanbSettings, now: Date) {
   const db = createAdminClient();
-  const s = await loadAanbSettings(orgId);
-  if (!s) throw new Error("ААНБ тохиргоо хийгээгүй байна.");
-  if (!s.company_code) throw new Error("Компанийн код (COMPANY_CODE) тохируулаагүй байна.");
-  const host = apiHost();
 
   const [{ data: rows }, { data: units }] = await Promise.all([
     db.from("measure_lines").select("id, report_id, branch_id, tank_no, product, measured_at, sold_l, volume_l, mass_kg, density, level_mm, temp_c")
@@ -118,11 +130,11 @@ export async function sendPending(orgId: string): Promise<SendResult> {
     db.from("units").select("id, name, aanb_code").eq("organization_id", orgId).eq("is_station", true),
   ]);
   const unitMap = new Map((units ?? []).map((u) => [u.id as string, { name: u.name as string, code: (u.aanb_code as string | null)?.trim() || null }]));
-  const now = new Date();
 
   const status = new Map<string, string>(); // line id → шинэ төлөв
   const readings: AanbReading[] = [];
   const meta: (LineRow & { station: string; failed?: boolean })[] = [];
+  const items: PendingItem[] = [];
   for (const raw of (rows ?? []) as LineRow[]) {
     const u = unitMap.get(raw.branch_id);
     const l = { ...raw, sold_l: Number(raw.sold_l), volume_l: Number(raw.volume_l), mass_kg: Number(raw.mass_kg) };
@@ -140,13 +152,36 @@ export async function sendPending(orgId: string): Promise<SendResult> {
       s.company_code,
       now,
     );
+    const item = { id: l.id, station: u?.name ?? "", tank_no: l.tank_no, product: l.product, measured_at: l.measured_at };
     if ("error" in r) {
       status.set(l.id, r.error);
+      items.push({ ...item, error: r.error });
       continue;
     }
     readings.push(r);
     meta.push({ ...l, station: u?.name ?? "" });
+    items.push({ ...item, reading: r });
   }
+  return { status, readings, meta, items };
+}
+
+/** «Одоо илгээх» дарвал юу явахыг урьдчилан харах (ААНБ руу юу ч илгээхгүй) */
+export async function previewPending(orgId: string): Promise<{ items: PendingItem[]; error?: string }> {
+  const s = await loadAanbSettings(orgId);
+  if (!s) return { items: [], error: "ААНБ тохиргоо хийгээгүй байна." };
+  if (!s.company_code) return { items: [], error: "Компанийн код (COMPANY_CODE) тохируулаагүй байна." };
+  return { items: (await collectPending(orgId, s, new Date())).items };
+}
+
+/** Илгээгээгүй бүх мөрийг ААНБ руу илгээж, төлөвийг бичнэ. Лог, Teams мэдэгдэл. */
+export async function sendPending(orgId: string, opts: { auto?: boolean } = {}): Promise<SendResult> {
+  const db = createAdminClient();
+  const s = await loadAanbSettings(orgId);
+  if (!s) throw new Error("ААНБ тохиргоо хийгээгүй байна.");
+  if (!s.company_code) throw new Error("Компанийн код (COMPANY_CODE) тохируулаагүй байна.");
+  const host = apiHost();
+  const now = new Date();
+  const { status, readings, meta } = await collectPending(orgId, s, now);
 
   let accepted = 0;
   let rejected = 0;
@@ -218,6 +253,7 @@ export async function sendPending(orgId: string): Promise<SendResult> {
     accepted,
     rejected,
     note: note || (readings.length ? "OK" : "Илгээх шинэ мөр алга"),
+    ...(opts.auto ? { auto: true } : {}),
   });
   await postTeams(s, meta, accepted, rejected, note, now).catch(() => {});
   return { total: readings.length, accepted, rejected, note };
@@ -286,4 +322,31 @@ async function postTeams(
       }],
     }),
   });
+}
+
+/**
+ * Автомат илгээлт: цаг нь болсон, өнөөдөр илгээгээгүй байгууллага бүрт нэг удаа илгээнэ.
+ * last_auto_date-ийг эхлээд «эзэлж» бичдэг тул давхар дуудагдсан ч нэг л удаа илгээнэ.
+ */
+export async function runDueAuto(now = new Date()): Promise<Record<string, unknown>> {
+  const db = createAdminClient();
+  const { data, error } = await db.from("aanb_settings").select("organization_id, auto_send, auto_time, last_auto_date").eq("auto_send", true);
+  if (error) return { error: error.message }; // 0021 migration хийгээгүй
+  const out: Record<string, unknown> = {};
+  const today = ubNow(now).date;
+  for (const c of (data ?? []) as (AutoCfg & { organization_id: string })[]) {
+    if (!isAutoDue(c, now)) continue;
+    let claim = db.from("aanb_settings").update({ last_auto_date: today }).eq("organization_id", c.organization_id);
+    claim = c.last_auto_date ? claim.eq("last_auto_date", c.last_auto_date) : claim.is("last_auto_date", null);
+    const { data: got } = await claim.select("organization_id");
+    if (!got?.length) continue; // өөр дуудлага аль хэдийн эхэлсэн
+    try {
+      out[c.organization_id] = await sendPending(c.organization_id, { auto: true });
+    } catch (e) {
+      const message = (e as Error).message;
+      out[c.organization_id] = { error: message };
+      await db.from("aanb_send_log").insert({ organization_id: c.organization_id, total: 0, accepted: 0, rejected: 0, note: message, auto: true });
+    }
+  }
+  return out;
 }
