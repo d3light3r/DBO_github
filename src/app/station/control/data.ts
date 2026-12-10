@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { stationContext } from "@/lib/station-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { round2, round3 } from "@/lib/station-calc";
-import { addDays, reportRange } from "@/lib/time";
+import { stationRangeFrom } from "@/lib/station-range";
+import { addDays } from "@/lib/time";
 import type { StationShift } from "@/lib/types";
 
 /** ШТС хяналт: админ, менежер эсвэл хэд хэдэн станц оноогдсон ажилтан */
@@ -13,15 +14,15 @@ export async function controlContext() {
   return ctx;
 }
 
-export type ControlFilter = { from: string; to: string; station: string; ids: string[]; qs: string };
+export type ControlFilter = { from: string; to: string; station: string; ids: string[]; qs: string; notice: string };
 
-/** Огноо (хамгийн ихдээ 31 хоног) + станцын шүүлт */
-export function parseControlFilter(sp: Record<string, string | undefined>, stations: { id: string }[]): ControlFilter {
-  const { from, to } = reportRange(sp.from, sp.to);
+/** Огноо (хамгийн уртдаа нэг сар; URL-д байхгүй бол сүүлд сонгосон огноо) + станцын шүүлт */
+export async function parseControlFilter(sp: Record<string, string | undefined>, stations: { id: string }[]): Promise<ControlFilter> {
+  const { from, to, notice } = await stationRangeFrom(sp);
   const station = stations.some((s) => s.id === sp.station) ? sp.station! : "";
   const ids = station ? [station] : stations.map((s) => s.id);
   const qs = new URLSearchParams({ from, to, ...(station ? { station } : {}) }).toString();
-  return { from, to, station, ids, qs };
+  return { from, to, station, ids, qs, notice };
 }
 
 /** ISO цаг → Улаанбаатарын огноо (YYYY-MM-DD) */

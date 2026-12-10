@@ -3,7 +3,9 @@ import { requireStationPage } from "@/lib/station-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadStationSetup, tankStatuses, type TankStatus } from "@/lib/station";
 import { fmtLiters, fmtMoney, round2, round3 } from "@/lib/station-calc";
-import { addDays, fmtDateTime, reportRange } from "@/lib/time";
+import { addDays, fmtDateTime } from "@/lib/time";
+import { stationRangeFrom } from "@/lib/station-range";
+import { RememberRange } from "@/components/remember-range";
 import type { FuelReceipt, StationShift } from "@/lib/types";
 import { Kpi } from "@/app/app/dashboard/kpi";
 
@@ -19,7 +21,7 @@ export default async function StationReportPage({
   const { id: stationId } = await params;
   const { emp: me, station } = await requireStationPage(stationId);
   const sp = await searchParams;
-  const { from, to } = reportRange(sp.from, sp.to);
+  const { from, to, notice } = await stationRangeFrom(sp);
   const org = me.organization_id;
   const db = createAdminClient();
 
@@ -75,6 +77,7 @@ export default async function StationReportPage({
 
   return (
     <div className="space-y-6">
+      <RememberRange from={from} to={to} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="text-lg font-bold">Ээлжийн тайлан</h2>
         <form className="flex flex-wrap items-end gap-2">
@@ -83,6 +86,7 @@ export default async function StationReportPage({
           <button className="btn-ghost">Харах</button>
         </form>
       </div>
+      {notice && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{notice}</p>}
 
       {(
         <>

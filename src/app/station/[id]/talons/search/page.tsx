@@ -3,11 +3,12 @@ import { can } from "@/lib/permissions";
 import { requireStationPage } from "@/lib/station-access";
 import { customerLabel, fmtMoney, FORM_PREFIXES, serialSortKey, talonAmount } from "@/lib/talon";
 import { customerIdsFor, parseFilters, talonQuery, type TalonFilters, type TalonRow } from "@/lib/talon-query";
-import { addDays, daysBetween, fmtDate, fmtDateTime, todayUB } from "@/lib/time";
+import { cookies } from "next/headers";
+import { RememberRange } from "@/components/remember-range";
+import { addDays, fmtDate, fmtDateTime, RANGE_COOKIE, stationRange, todayUB } from "@/lib/time";
 import { TalonFilter, ViewSwitch } from "../talon-filter";
 
 const PAGE = 50;
-const MAX_DAYS = 31;
 
 type LightRow = { serial: string; customer_id: string; customer: { name: string; register: string | null } | null };
 
@@ -69,21 +70,22 @@ export default async function StationTalonSearch({
   const org = emp.organization_id;
   const today = todayUB();
 
-  // ---------- Шүүлт: анх нээхэд өнөөдөр; хамгийн ихдээ 31 хоног ----------
+  // ---------- Шүүлт: анх нээхэд өнөөдөр (эсвэл бусад ШТС тайланд сүүлд сонгосон огноо); хамгийн уртдаа нэг сар ----------
   const yesterday = addDays(today, -1);
   const pf = parseFilters(sp);
-  const from = pf.from || today;
-  // Дуусах огноо сонгоогүй бол эхлэх огнооны сарын сүүлийн өдөр (өнөөдрөөс хэтрэхгүй)
-  const monthEnd = addDays(`${addDays(`${from.slice(0, 8)}28`, 4).slice(0, 8)}01`, -1);
-  let to = pf.to || (monthEnd > today ? today : monthEnd);
-  let notice = "";
-  const days = daysBetween(from, to) + 1;
-  if (days < 1 || days > MAX_DAYS) {
-    // Дуусах огноо эхлэхээс өмнө, эсвэл 31 хоногоос урт бол эхлэх огнооноос 31 хоногоор (өнөөдрөөс хэтрэхгүй)
-    const end = addDays(from, MAX_DAYS - 1);
-    to = end > today ? today : end;
-    notice = `${days < 1 ? "Дуусах огноо эхлэх огнооноос өмнө байсан" : `Хугацаа ${days} хоног байсан`} тул эхлэх огнооноос хамгийн ихдээ ${MAX_DAYS} хоногоор (${fmtDate(from)} – ${fmtDate(to)}) харууллаа.`;
+  if (!pf.from && !pf.to && !pf.serial) {
+    const [cf, ct] = ((await cookies()).get(RANGE_COOKIE)?.value ?? "").split("_");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cf ?? "") && /^\d{4}-\d{2}-\d{2}$/.test(ct ?? "")) {
+      pf.from = cf;
+      pf.to = ct;
+    }
   }
+  const from0 = pf.from || today;
+  // Дуусах огноо сонгоогүй бол эхлэх огнооны сарын сүүлийн өдөр (өнөөдрөөс хэтрэхгүй)
+  const monthEnd = addDays(`${addDays(`${from0.slice(0, 8)}28`, 4).slice(0, 8)}01`, -1);
+  const range = stationRange(from0, pf.to || (monthEnd > today ? today : monthEnd), today);
+  const { from, to } = range;
+  let notice = range.notice;
   // Сериалаар хайхад огноогоор хязгаарлахгүй (тухайн талоныг хэзээ оруулсан нь мэдэгдэхгүй)
   const bySerial = !!pf.serial;
   if (bySerial) notice = "";
@@ -134,8 +136,9 @@ export default async function StationTalonSearch({
   return (
     <>
       <section className="card space-y-3">
+        {!bySerial && <RememberRange from={from} to={to} />}
         <TalonFilter key={`${from}|${to}|${f.customer}`} type={f.type} cq={f.cq} serial={f.serial} from={from} to={to} today={today} yesterday={yesterday} />
-        <p className="text-xs text-gray-500">Оруулсан огноогоор, хамгийн ихдээ {MAX_DAYS} хоногоор шүүнэ. Сериалаар хайвал бүх огноогоос хайна. Дуусах огноо сонгоогүй бол эхлэх огнооны сарын сүүлийн өдөр хүртэл.</p>
+        <p className="text-xs text-gray-500">Оруулсан огноогоор, хамгийн уртдаа нэг сараар (жнь 11.01–11.30 эсвэл 10.05–11.05) шүүнэ. Сериалаар хайвал бүх огноогоос хайна. Дуусах огноо сонгоогүй бол эхлэх огнооны сарын сүүлийн өдөр хүртэл.</p>
         {notice && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">⚠️ {notice}</p>}
       </section>
 

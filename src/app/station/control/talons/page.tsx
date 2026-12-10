@@ -21,7 +21,7 @@ const signed = (d: number, fmt: (n: number) => string = String) => (d === 0 ? "â
  */
 export default async function TalonControlPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const { emp, stations } = await controlContext();
-  const f = parseControlFilter(await searchParams, stations);
+  const f = await parseControlFilter(await searchParams, stations);
   const { talons, declared } = await loadTalonControl(emp.organization_id, f);
   const shown = stations.filter((s) => f.ids.includes(s.id));
   const stName = new Map(stations.map((s) => [s.id, s.name]));

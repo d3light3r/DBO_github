@@ -60,6 +60,38 @@ export function reportRange(
   return { from, to };
 }
 
+/** ШТС тайлангийн сүүлд сонгосон огноо (from_to) хадгалах cookie */
+export const RANGE_COOKIE = "st_range";
+
+/** Нэг сарын дараах өдөр: 10-05 → 11-05, 01-31 → 02-28 (сарын сүүлээр таслана) */
+export function oneMonthAfter(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const ny = m === 12 ? y + 1 : y;
+  const nm = m === 12 ? 1 : m + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+
+/**
+ * ШТС тайлангийн огнооны муж: хамгийн уртдаа нэг сар (11-01 – 11-30 бүтэн сар, эсвэл 10-05 – 11-05).
+ * Урт бол эхлэх огнооноос нэг сараар таслаж, notice-оор мэдэгдэнэ.
+ */
+export function stationRange(
+  fromParam?: string | null,
+  toParam?: string | null,
+  today: string = todayUB(),
+): { from: string; to: string; notice: string } {
+  const from = isDate(fromParam) ? fromParam : `${today.slice(0, 7)}-01`;
+  let to = isDate(toParam) ? toParam : today;
+  // Сарын 1-нээс эхэлбэл тухайн сарын сүүлийн өдөр хүртэл (бүтэн сар), бусад үед дараа сарын мөн өдөр хүртэл
+  const maxTo = from.endsWith("-01") ? addDays(oneMonthAfter(from), -1) : oneMonthAfter(from);
+  if (to >= from && to <= maxTo) return { from, to, notice: "" };
+  const days = daysBetween(from, to) + 1;
+  to = maxTo > today && from <= today ? today : maxTo;
+  const why = days < 1 ? "Дуусах огноо эхлэх огнооноос өмнө байсан" : `Хугацаа ${days} хоног байсан`;
+  return { from, to, notice: `${why} тул хамгийн уртдаа нэг сараар (${fmtDate(from)} – ${fmtDate(to)}) харууллаа.` };
+}
+
 export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 }

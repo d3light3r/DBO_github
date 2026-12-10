@@ -22,7 +22,7 @@ const signed = (d: number, fmt: (n: number) => string) => (d === 0 ? "—" : `${
 /** ШТС хяналт → Ээлжийн тайлан: бүх станцын ээлж, бэлэн мөнгө, савны зөрүү, төлбөрийн суваг */
 export default async function ShiftControlPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const { emp, stations } = await controlContext();
-  const f = parseControlFilter(await searchParams, stations);
+  const f = await parseControlFilter(await searchParams, stations);
   const { shifts, openShifts, pays, measures, empName } = await loadShiftControl(emp.organization_id, f);
   const stName = new Map(stations.map((s) => [s.id, s.name]));
   const shown = stations.filter((s) => f.ids.includes(s.id));
