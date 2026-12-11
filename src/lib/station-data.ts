@@ -108,3 +108,42 @@ export async function loadShiftPriceChanges(orgId: string, branchId: string, shi
   for (const [k, v] of fuels) if (v.old_price === v.new_price) fuels.delete(k);
   return { changes, fuels, missing: !!ch.error };
 }
+
+export type ChainMismatch = { nozzle: string; expected: number; actual: number };
+type ChainShift = { id: string; opened_at: string; closed_at: string | null; status: string };
+
+/**
+ * Ээлжийн гинж: өмнөх ээлжийн дуусах заалт = энэ ээлжийн эхлэх, энэ ээлжийн дуусах = дараагийн эхлэх.
+ * Дундаас нь засах / устгахад таарахгүй болсон хошуунуудыг буцаана.
+ */
+export async function shiftChain(shiftId: string) {
+  const db = createAdminClient();
+  const { data: me } = await db.from("station_shifts").select("id, branch_id, opened_at, closed_at, status").eq("id", shiftId).maybeSingle();
+  const empty = { prev: null as ChainShift | null, next: null as ChainShift | null, mismatches: { prev: [] as ChainMismatch[], next: [] as ChainMismatch[] } };
+  if (!me) return empty;
+  const [{ data: prev }, { data: next }] = await Promise.all([
+    db.from("station_shifts").select("id, opened_at, closed_at, status").eq("branch_id", me.branch_id).lt("opened_at", me.opened_at).order("opened_at", { ascending: false }).limit(1).maybeSingle(),
+    db.from("station_shifts").select("id, opened_at, closed_at, status").eq("branch_id", me.branch_id).gt("opened_at", me.opened_at).order("opened_at").limit(1).maybeSingle(),
+  ]);
+  const ids = [me.id, prev?.id, next?.id].filter(Boolean) as string[];
+  const { data: rd } = await db.from("shift_readings").select("shift_id, nozzle_id, start_reading, end_reading, nozzle:station_nozzles(name)").in("shift_id", ids);
+  type R = { shift_id: string; nozzle_id: string; start_reading: number; end_reading: number | null; nozzle: { name: string } | null };
+  const rows = (rd ?? []) as unknown as R[];
+  const of = (sid?: string) => new Map(rows.filter((r) => r.shift_id === sid).map((r) => [r.nozzle_id, r]));
+  const mine = of(me.id);
+  const cmp = (ends: Map<string, R>, startsOf: Map<string, R>) => {
+    const out: ChainMismatch[] = [];
+    for (const [nid, a] of ends) {
+      const b = startsOf.get(nid);
+      if (!b || a.end_reading == null) continue;
+      if (Math.abs(Number(a.end_reading) - Number(b.start_reading)) > 0.0005)
+        out.push({ nozzle: a.nozzle?.name ?? b.nozzle?.name ?? "Хошуу", expected: Number(a.end_reading), actual: Number(b.start_reading) });
+    }
+    return out;
+  };
+  return {
+    prev: (prev as ChainShift | null) ?? null,
+    next: (next as ChainShift | null) ?? null,
+    mismatches: { prev: prev ? cmp(of(prev.id), mine) : [], next: next ? cmp(mine, of(next.id)) : [] },
+  };
+}

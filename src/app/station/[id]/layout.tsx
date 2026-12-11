@@ -16,11 +16,14 @@ export default async function StationLayout({ children, params }: { children: Re
     [true, { href: `${base}/zalin`, label: "Залин", icon: "check" }],
     [true, { href: `${base}/internal`, label: "Дотоод хэрэгцээ", icon: "fuel" }],
     [true, { href: `${base}/contract`, label: "Гэрээт борлуулалт", icon: "users" }],
+    [true, { href: `${base}/transfer`, label: "Шилжүүлэг", icon: "send" }],
+    [true, { href: `${base}/act`, label: "Акт", icon: "report" }],
     [true, { href: `${base}/price`, label: "Үнэ өөрчлөлт", icon: "cash" }],
     [entry, { href: `${base}/talons`, label: "Ашигласан талон бүртгэх", icon: "ticket", exact: true }],
     [can(emp, "station.talon.search"), { href: `${base}/talons/search`, label: "Талон шүүх", icon: "search" }],
     [can(emp, "station.talon.search"), { href: `${base}/talons/report`, label: "Талоны тайлан", icon: "ticket" }],
     [true, { href: `${base}/aanb`, label: "ААНБ илгээлт", icon: "send" }],
+    [can(emp, "station.import"), { href: `${base}/import`, label: "Тайлан импорт", icon: "report" }],
     [stations.length > 1, { href: "/station", label: "Бусад станц", icon: "fuel", exact: true }],
   ];
 

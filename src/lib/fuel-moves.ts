@@ -6,8 +6,11 @@
 import { payKey, type DailyProduct, type PayChannel } from "./daily-calc";
 import { round2, round3 } from "./station-calc";
 
-export type MoveKind = "test" | "internal" | "contract";
-export const MOVE_KINDS: MoveKind[] = ["test", "internal", "contract"];
+export type MoveKind = "test" | "internal" | "contract" | "transfer" | "act";
+export const MOVE_KINDS: MoveKind[] = ["test", "internal", "contract", "transfer", "act"];
+/** Савнаас шууд гардаг (тоолуураар биш) хөдөлгөөн: борлуулалтад орохгүй, савны дансны үлдэгдлээс хасагдана */
+export const TANK_MOVE_KINDS: MoveKind[] = ["transfer", "act"];
+export const isTankMove = (k: string) => k === "transfer" || k === "act";
 
 export const MOVE_META: Record<MoveKind, { title: string; icon: string; path: string; desc: string }> = {
   test: {
@@ -27,6 +30,18 @@ export const MOVE_META: Record<MoveKind, { title: string; icon: string; path: st
     icon: "🤝",
     path: "contract",
     desc: "Гэрээт харилцагчид зээлээр түгээсэн түлш. Ээлж хаахад «Гэрээт» төлбөрийн сувагт автоматаар орно.",
+  },
+  transfer: {
+    title: "Шилжүүлэг",
+    icon: "🚚",
+    path: "transfer",
+    desc: "Савнаас өөр ШТС эсвэл агуулах руу шилжүүлсэн түлш. Тоолуураар гардаггүй тул борлуулалтад орохгүй, савны дансны үлдэгдлээс хасагдана. ШТС руу шилжүүлбэл тэр станцын саванд орлого болж бичигдэнэ.",
+  },
+  act: {
+    title: "Акт",
+    icon: "📝",
+    path: "act",
+    desc: "Актаар хассан түлш (асгарсан, чанаргүй г.м.). Борлуулалтад орохгүй, савны дансны үлдэгдлээс хасагдана.",
   },
 };
 
@@ -59,6 +74,7 @@ export const emptySums = (): MoveSums => ({ test: {}, internal: {}, contract: {}
 export function sumMoves(rows: MoveRow[]): MoveSums {
   const out = emptySums();
   for (const r of rows) {
+    if (r.kind === "transfer" || r.kind === "act") continue; // савны үлдэгдэлд л нөлөөлнө (tankStatuses)
     const key = r.kind === "test" ? r.nozzle_id : r.fuel_type_id;
     if (!key) continue;
     const m = out[r.kind];

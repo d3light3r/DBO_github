@@ -47,6 +47,9 @@ export const APPS = [
       { key: "station.talon.import", label: "ШТС талон импорт", desc: "Ашигласан талоныг Excel-ээс огнооны хязгааргүй оруулах" },
       { key: "station.talon.search", label: "Талон шүүх", desc: "Оруулсан талоныг шүүж, харилцагчаар тайлан харах" },
       { key: "station.talon.before_sale", label: "Зарсан огнооноос өмнө оруулах", desc: "Импортод зарсан огнооноос өмнөх огноог түр зөвшөөрөх" },
+      { key: "station.shift.reopen", label: "Ээлж дахин нээж засах", desc: "Хаагдсан ээлжийг засварт дахин нээх, эхлэх заалтыг засах" },
+      { key: "station.shift.delete", label: "Ээлж устгах", desc: "Ээлжийг заалт, төлбөр, хэмжилтийн хамт бүрмөсөн устгах" },
+      { key: "station.import", label: "Тайлан импортлох", desc: "Сарын Excel тайлангаас өмнөх ээлжүүдийг оруулах, буцаах" },
     ],
   },
 ] as const;

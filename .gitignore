@@ -49,3 +49,4 @@ next-env.d.ts
 # local dev helpers
 dev-server.log
 start-dev.cmd
+.scratch/

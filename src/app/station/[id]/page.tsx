@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireStationPage } from "@/lib/station-access";
+import { can } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lastReadings, loadStationSetup, tankStatuses } from "@/lib/station";
 import { fmtLiters, fmtMoney } from "@/lib/station-calc";
@@ -37,12 +38,15 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
   (open?.attendant_ids ?? []).forEach((id, i) => addStaff(id, open?.attendant_names?.[i] ?? ""));
 
   const nozzleViews = nozzles.map((n) => ({ id: n.id, name: n.name, fuelId: n.fuel.id, fuelName: n.fuel.name, price: n.fuel.price, tankId: n.tank_id }));
+  // Засварт дахин нээсэн (хуучин) ээлж: дансны үлдэгдэл = тэр ээлжийн өмнөх үлдэгдэл (дахин нээхэд хадгалсан)
+  const reopened = open?.closed_at != null;
+  const prevBook = reopened ? ((open?.close_draft as { book?: Record<string, string> } | null)?.book ?? {}) : {};
   const tankViews = statuses.map((s) => ({
     id: s.tank.id,
     name: s.tank.name,
     fuelName: s.tank.fuel.name,
-    book: s.book,
-    based: s.based,
+    book: prevBook[s.tank.id] != null ? Number(prevBook[s.tank.id]) : s.book,
+    based: prevBook[s.tank.id] != null ? true : s.based,
     calibration: cal.get(s.tank.id) ?? [],
     prevSg: s.lastMeasured?.sg ?? null,
     prevL: s.lastMeasured?.liters ?? null,
@@ -84,7 +88,17 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
       <section className="card">
         {open ? (
           <>
-            <h1 className="text-lg font-bold text-emerald-700">Ээлж нээлттэй</h1>
+            {reopened ? (
+              <h1 className="text-lg font-bold text-amber-700">🔓 Засварт дахин нээсэн ээлж</h1>
+            ) : (
+              <h1 className="text-lg font-bold text-emerald-700">Ээлж нээлттэй</h1>
+            )}
+            {reopened && (
+              <p className="mt-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                Анх {fmtDateTime(open.closed_at!)}-д хаагдсан. Утгуудыг засаад дахин хаана уу — хаасан цаг анхныхаараа үлдэнэ.
+                {can(emp, "station.shift.reopen") && " Эхлэх заалтыг ч засаж болно."} Энэ хооронд шинэ ээлж нээх боломжгүй.
+              </p>
+            )}
             <p className="text-sm text-gray-500">{fmtDateTime(open.opened_at)} · {openerName}</p>
             {(open.attendant_names?.length ?? 0) > 0 && <p className="text-sm text-gray-600">👥 {open.attendant_names!.join(", ")}</p>}
             {Number(open.handover_received) !== Number(open.handover_expected) && (
@@ -122,7 +136,7 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
               </ul>
             )}
           </section>
-          <CloseShiftForm stationId={station.id} shiftId={open.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} draft={open.close_draft ?? null} draftAt={open.close_draft_at ?? null} staff={staff} attendants={open.attendant_ids ?? []} moveSums={moveSums} priceChanges={priceChanges} pendingPrice={pendingPrice} />
+          <CloseShiftForm stationId={station.id} shiftId={open.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} draft={open.close_draft ?? null} draftAt={open.close_draft_at ?? null} staff={staff} attendants={open.attendant_ids ?? []} moveSums={moveSums} priceChanges={priceChanges} pendingPrice={pendingPrice} editStarts={reopened && can(emp, "station.shift.reopen")} />
         </>
       ) : (
         <OpenShiftForm stationId={station.id} nozzles={nozzleViews} tanks={tankViews} staff={staff} defaultAttendants={[emp.id]} lastEnd={lastEnd} handoverExpected={Number(lastClosed?.handover_cash ?? 0)} />

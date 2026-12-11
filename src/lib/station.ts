@@ -90,7 +90,10 @@ export async function tankStatuses(branchId: string, tanks: TankInfo[]): Promise
     recQ = recQ.gt("received_at", minSince);
     soldQ = soldQ.gt("shift.closed_at", minSince);
   }
-  const [recs, sold] = await Promise.all([recQ, soldQ]);
+  // Шилжүүлэг / акт: тоолуураар гардаггүй — бүртгэсэн даруйд дансны үлдэгдлээс хасна (0028-аас өмнө багана байхгүй бол алгасна)
+  let outQ = db.from("station_fuel_moves").select("tank_id, liters, created_at").in("tank_id", ids).in("kind", ["transfer", "act"]);
+  if (minSince) outQ = outQ.gt("created_at", minSince);
+  const [recs, sold, outs] = await Promise.all([recQ, soldQ, outQ]);
 
   return tanks.map((tank) => {
     const lm = lastMeas.get(tank.id) ?? null;
@@ -101,6 +104,9 @@ export async function tankStatuses(branchId: string, tanks: TankInfo[]): Promise
     const soldLiters = ((sold.data ?? []) as unknown as { liters: number; nozzle: { tank_id: string }; shift: { closed_at: string } }[])
       .filter((r) => r.nozzle.tank_id === tank.id && r.shift.closed_at > since)
       .reduce((a, r) => a + Number(r.liters), 0);
-    return { tank, lastMeasured: lm, book: bookBalance(lm?.liters ?? 0, received, soldLiters), based: lm != null || received > 0 };
+    const outLiters = (outs.error ? [] : (outs.data ?? []))
+      .filter((r) => r.tank_id === tank.id && r.created_at > since)
+      .reduce((a, r) => a + Number(r.liters), 0);
+    return { tank, lastMeasured: lm, book: bookBalance(lm?.liters ?? 0, received, soldLiters + outLiters), based: lm != null || received > 0 };
   });
 }

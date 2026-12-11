@@ -5,12 +5,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { formNum, requireStation } from "@/lib/station-guard";
 import { loadStationSetup } from "@/lib/station";
 import { round2, round3 } from "@/lib/station-calc";
-import { isMoveKind, MOVE_META } from "@/lib/fuel-moves";
+import { isMoveKind, isTankMove, MOVE_META } from "@/lib/fuel-moves";
 
 export type MoveState = { ok: boolean; message: string; n?: number } | null;
 
 const MIGRATION = "Админ: Supabase дээр 0024_fuel_moves.sql migration-ийг ажиллуулна уу.";
 const MIGRATION_25 = "Админ: Supabase дээр 0025_station_contract_customers.sql migration-ийг ажиллуулна уу.";
+const MIGRATION_28 = "Админ: Supabase дээр 0028_transfer_act_import.sql migration-ийг ажиллуулна уу.";
 const text = (f: FormData, k: string, max = 200) => String(f.get(k) ?? "").trim().slice(0, max) || null;
 
 /** Залин / дотоод хэрэгцээ / гэрээт борлуулалтыг нээлттэй ээлжинд бүртгэнэ */
@@ -24,6 +25,8 @@ export async function addMove(prev: MoveState, f: FormData): Promise<MoveState> 
 
   const { data: shift } = await db.from("station_shifts").select("id").eq("branch_id", branchId).eq("status", "open").maybeSingle();
   if (!shift) return { ok: false, message: "Ээлж нээгээгүй байна. Эхлээд «Ээлж» цэснээс ээлжээ нээнэ үү." };
+
+  if (isTankMove(kind)) return addTankMove(prev, f, { emp, branchId, shiftId: shift.id, kind });
 
   const { nozzles } = await loadStationSetup(emp.organization_id, branchId);
   const n = nozzles.find((x) => x.id === String(f.get("nozzle_id") ?? ""));
@@ -97,6 +100,103 @@ export async function addMove(prev: MoveState, f: FormData): Promise<MoveState> 
   return { ok: true, message: `${MOVE_META[kind].title}: ${n.name} · ${shown} бүртгэлээ.`, n: (prev?.n ?? 0) + 1 };
 }
 
+type Ctx = { emp: { id: string; organization_id: string }; branchId: string; shiftId: string; kind: "transfer" | "act" };
+
+/** Шилжүүлэг / акт: савнаас шууд (тоолуураар биш). Шилжүүлэг ШТС руу бол тэр станцын саванд орлого болно */
+async function addTankMove(prev: MoveState, f: FormData, { emp, branchId, shiftId, kind }: Ctx): Promise<MoveState> {
+  const db = createAdminClient();
+  const { tanks } = await loadStationSetup(emp.organization_id, branchId);
+  const t = tanks.find((x) => x.id === String(f.get("tank_id") ?? ""));
+  if (!t) return { ok: false, message: "Саваа сонгоно уу." };
+  const liters = formNum(f, "liters");
+  if (liters == null || liters <= 0) return { ok: false, message: "Литрээ оруулна уу." };
+  if (liters > 100000) return { ok: false, message: "Литр хэт их байна." };
+
+  const row: Record<string, unknown> = {
+    organization_id: emp.organization_id,
+    branch_id: branchId,
+    shift_id: shiftId,
+    kind,
+    tank_id: t.id,
+    fuel_type_id: t.fuel.id,
+    product: t.fuel.name,
+    liters: round3(liters),
+    price: t.fuel.price,
+    amount: round2(liters * t.fuel.price),
+    driver: text(f, "driver"),
+    plate: text(f, "plate", 30)?.toUpperCase() ?? null,
+    doc_no: text(f, "doc_no", 60),
+    note: text(f, "note", 500),
+    created_by: emp.id,
+  };
+
+  let target: { id: string; name: string; is_station: boolean } | null = null;
+  let targetTank: { id: string; name: string } | null = null;
+  if (kind === "act") {
+    row.purpose = text(f, "purpose");
+    if (!row.purpose) return { ok: false, message: "Актын шалтгаанаа бичнэ үү (ж: асгарсан, чанаргүй)." };
+  } else {
+    const { data: u } = await db
+      .from("units")
+      .select("id, name, is_station")
+      .eq("id", String(f.get("target_branch_id") ?? ""))
+      .eq("organization_id", emp.organization_id)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (!u || u.id === branchId) return { ok: false, message: "Хаашаа шилжүүлэхээ сонгоно уу." };
+    target = { id: u.id as string, name: u.name as string, is_station: !!u.is_station };
+    row.target_branch_id = u.id;
+    row.target_name = u.name;
+    if (u.is_station) {
+      const { data: tt } = await db
+        .from("station_tanks")
+        .select("id, name")
+        .eq("id", String(f.get("target_tank_id") ?? ""))
+        .eq("branch_id", u.id)
+        .eq("is_active", true)
+        .maybeSingle();
+      if (!tt) return { ok: false, message: `${u.name}: хүлээн авах савыг сонгоно уу.` };
+      targetTank = tt;
+      row.target_tank_id = tt.id;
+    }
+  }
+
+  const { data: ins, error } = await db.from("station_fuel_moves").insert(row).select("id").single();
+  if (error) return { ok: false, message: /relation|schema cache|does not exist|column|check constraint/i.test(error.message) ? MIGRATION_28 : "Хадгалж чадсангүй. Дахин оролдоно уу." };
+
+  // ШТС руу: хүлээн авагч станцын саванд орлого (тэр станц нээлттэй ээлжтэй бол түүнд холбоно)
+  if (target?.is_station && targetTank) {
+    const { data: st } = await db.from("units").select("name").eq("id", branchId).maybeSingle();
+    const { data: tOpen } = await db.from("station_shifts").select("id").eq("branch_id", target.id).eq("status", "open").maybeSingle();
+    const { data: rec, error: rErr } = await db
+      .from("fuel_receipts")
+      .insert({
+        organization_id: emp.organization_id,
+        branch_id: target.id,
+        tank_id: targetTank.id,
+        shift_id: tOpen?.id ?? null,
+        liters: round3(liters),
+        doc_no: row.doc_no,
+        supplier: `${st?.name ?? "ШТС"} — шилжүүлэг`,
+        received_by: emp.id,
+        source_move_id: ins.id,
+      })
+      .select("id")
+      .single();
+    if (rErr) {
+      await db.from("station_fuel_moves").delete().eq("id", ins.id);
+      return { ok: false, message: `${target.name}-д орлого бичиж чадсангүй. Дахин оролдоно уу.` };
+    }
+    await db.from("station_fuel_moves").update({ receipt_id: rec.id }).eq("id", ins.id);
+    revalidatePath(`/station/${target.id}`);
+  }
+
+  revalidatePath(`/station/${branchId}/${MOVE_META[kind].path}`);
+  revalidatePath(`/station/${branchId}`);
+  const to = target ? ` → ${target.name}${targetTank ? ` (${targetTank.name})` : ""}` : "";
+  return { ok: true, message: `${MOVE_META[kind].title}: ${t.name} · ${round3(liters)} л${to} бүртгэлээ.`, n: (prev?.n ?? 0) + 1 };
+}
+
 /** Нээлттэй ээлжийн бүртгэлийг устгана (хаагдсан ээлжийнх засагдахгүй) */
 export async function deleteMove(f: FormData): Promise<void> {
   const ctx = await requireStation(f);
@@ -105,14 +205,17 @@ export async function deleteMove(f: FormData): Promise<void> {
   const id = String(f.get("id") ?? "");
   const { data } = await db
     .from("station_fuel_moves")
-    .select("id, kind, shift:station_shifts!inner(status)")
+    .select("*, shift:station_shifts!inner(status)")
     .eq("id", id)
     .eq("branch_id", ctx.branchId)
     .eq("organization_id", ctx.emp.organization_id)
     .maybeSingle();
-  const row = data as unknown as { id: string; kind: string; shift: { status: string } } | null;
+  const row = data as unknown as { id: string; kind: string; receipt_id?: string | null; target_branch_id?: string | null; shift: { status: string } } | null;
   if (!row || row.shift.status !== "open") return;
+  // Шилжүүлгээр хүлээн авагч станцад үүссэн орлогыг хамт устгана
+  if (row.receipt_id) await db.from("fuel_receipts").delete().eq("id", row.receipt_id);
   await db.from("station_fuel_moves").delete().eq("id", row.id);
+  if (row.target_branch_id) revalidatePath(`/station/${row.target_branch_id}`);
   if (isMoveKind(row.kind)) revalidatePath(`/station/${ctx.branchId}/${MOVE_META[row.kind].path}`);
   revalidatePath(`/station/${ctx.branchId}`);
 }

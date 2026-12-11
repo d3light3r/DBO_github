@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { can } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formNum, requireStation } from "@/lib/station-guard";
 import { loadStationSetup, tankStatuses } from "@/lib/station";
@@ -8,7 +9,7 @@ import { readingSales, round2, round3, shiftTotals, validateReading, validateSpl
 import type { ShiftReading, StationShift } from "@/lib/types";
 import { litersAtHeight } from "@/lib/measure-calc";
 import { dailyTotals, payKey, type DailyProduct } from "@/lib/daily-calc";
-import { loadCalibration, loadPayTypes, loadShiftMoves, loadShiftPriceChanges } from "@/lib/station-data";
+import { loadCalibration, loadPayTypes, loadShiftMoves, loadShiftPriceChanges, shiftChain } from "@/lib/station-data";
 import { autoPayInput, sumMoves, testsBefore } from "@/lib/fuel-moves";
 
 export type StationState = { ok: boolean; message: string } | null;
@@ -147,18 +148,27 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
   const pc = await loadShiftPriceChanges(emp.organization_id, branchId, shift);
   const before = testsBefore(moves.rows, [...pc.changes.values()]);
 
+  // Засварт дахин нээсэн ээлж (closed_at хадгалагдсан): админ эхлэх заалтыг засаж болно, хаасан цаг анхныхаараа үлдэнэ
+  const reopened = shift.closed_at != null;
+  const editStarts = reopened && can(emp, "station.shift.reopen");
+  const startOf = (r: ShiftReading) => {
+    const v = editStarts ? num(f, `start_${r.nozzle_id}`) : null;
+    return v != null && v >= 0 ? round3(v) : Number(r.start_reading);
+  };
+
   // Тоолуурын дуусах заалт (борлуулалт = дуусах − эхлэх − залин)
   const updates: { id: string; nozzle_id: string; start: number; end: number; price: number; test: number; change: PriceSplit | null }[] = [];
   for (const r of readings) {
     const n = nozzleMap.get(r.nozzle_id);
     const name = n?.name ?? "Хошуу";
     const end = num(f, `end_${r.nozzle_id}`);
-    const err = validateReading(Number(r.start_reading), end);
+    const start = startOf(r);
+    const err = validateReading(start, end);
     if (err) return { ok: false, message: `${name}: ${err}.` };
     // Хошуу идэвхгүй болсон бол үнийг шатахууны төрлөөс нь авна, олдохгүй бол 0
     const price = n?.fuel.price ?? 0;
     const test = sums.test[r.nozzle_id] ?? 0;
-    const run = round3(end! - Number(r.start_reading));
+    const run = round3(end! - start);
     if (test > run) return { ok: false, message: `${name}: залин (${test} л) тоолуурын гүйлтээс (${run} л) их байна. Залин цэснээс шалгана уу.` };
     const c = pc.changes.get(r.nozzle_id);
     const changed = n ? pc.fuels.get(n.fuel.id) : undefined;
@@ -169,10 +179,10 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
       };
     const change = c ? { reading: c.reading, oldPrice: c.old_price, testBefore: before[r.nozzle_id] ?? 0 } : null;
     if (change) {
-      const sErr = validateSplit(Number(r.start_reading), end!, change.reading);
+      const sErr = validateSplit(start, end!, change.reading);
       if (sErr) return { ok: false, message: `${name}: ${sErr}. «Үнэ өөрчлөлт» цэснээс засна уу.` };
     }
-    const u = { id: r.id, nozzle_id: r.nozzle_id, start: Number(r.start_reading), end: round3(end!), price, test, change };
+    const u = { id: r.id, nozzle_id: r.nozzle_id, start, end: round3(end!), price, test, change };
     const seg = readingSales(u);
     if ((seg.oldLiters ?? 0) < 0 || seg.liters - (seg.oldLiters ?? 0) < 0)
       return { ok: false, message: `${name}: залин үнэ өөрчлөгдөхөөс өмнөх/хойших гүйлтээс их байна.` };
@@ -267,18 +277,23 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
     if (tankId) soldThisShift.set(tankId, (soldThisShift.get(tankId) ?? 0) + (u.end - u.start - u.test));
   }
   // Өмнө нь хэмжээгүй, түлш ч хүлээн аваагүй сав: энэ хэмжилт нь эхний үлдэгдэл болно (харьцуулах данс байхгүй → null)
+  // Дахин нээсэн (хуучин) ээлж: одоогийн үлдэгдэл биш, тэр ээлжийн өмнөх дансны үлдэгдлийг (дахин нээхэд хадгалсан) ашиглана
+  const prevBook = (shift.close_draft as { book?: Record<string, string> } | null)?.book ?? {};
   const bookByTank = new Map(
-    statuses.map((s) => [s.tank.id, s.based ? round3(s.book - (soldThisShift.get(s.tank.id) ?? 0)) : null]),
+    statuses.map((s) => {
+      const before = reopened && prevBook[s.tank.id] != null ? Number(prevBook[s.tank.id]) : s.based ? s.book : null;
+      return [s.tank.id, before != null && Number.isFinite(before) ? round3(before - (soldThisShift.get(s.tank.id) ?? 0)) : null];
+    }),
   );
 
   // Хэмжилт ба хаалтын цаг ижил байх ёстой: дараагийн тооцоонд энэ ээлжийн борлуулалт
   // хэмжилтийн "дараа" гэж давхар хасагдахгүй (closed_at > measured_at нөхцөл)
-  const closedAt = new Date().toISOString();
+  const closedAt = reopened ? shift.closed_at! : new Date().toISOString();
 
   // 1) Заалт
   for (const u of updates) {
     const sale = readingSales(u);
-    const row = { end_reading: u.end, price: u.price, liters: sale.liters, amount: sale.amount };
+    const row = { ...(editStarts ? { start_reading: u.start } : {}), end_reading: u.end, price: u.price, liters: sale.liters, amount: sale.amount };
     const full = { ...row, ...(moves.missing ? {} : { test_liters: u.test || null }), ...(u.change ? { old_price: u.change.oldPrice, old_liters: sale.oldLiters } : {}) };
     let { error } = await db.from("shift_readings").update(full).eq("id", u.id);
     if (missingColumn(error)) ({ error } = await db.from("shift_readings").update(row).eq("id", u.id));
@@ -378,7 +393,8 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
       : cashDiff < 0
         ? `Бэлэн мөнгөний дутагдал: ${Math.abs(cashDiff).toLocaleString("en-US")}₮.`
         : `Бэлэн мөнгөний илүүдэл: ${cashDiff.toLocaleString("en-US")}₮.`;
-  return { ok: true, message: `Ээлж хаагдлаа. Борлуулалт ${totals.amount.toLocaleString("en-US")}₮ (${totals.liters}л). ${diff}` };
+  const chain = reopened ? await chainWarning(shift.id) : "";
+  return { ok: true, message: `Ээлж хаагдлаа. Борлуулалт ${totals.amount.toLocaleString("en-US")}₮ (${totals.liters}л). ${diff}${chain}` };
 }
 
 // ---------------- Ээлж хаах: түр хадгалах (ноорог) ----------------
@@ -414,4 +430,111 @@ export async function saveCloseDraft(f: FormData): Promise<StationState> {
   if (error) return { ok: false, message: /column|schema cache/i.test(error.message) ? "Админ: 0017_shift_close_draft.sql migration-ийг ажиллуулна уу." : "Хадгалж чадсангүй." };
   if (!data?.length) return { ok: false, message: "Нээлттэй ээлж алга." };
   return { ok: true, message: at };
+}
+
+// ---------------- Админ: ээлж засах (дахин нээх), устгах ----------------
+
+/** Засварын дараа дараагийн ээлжийн эхлэх заалт энэ ээлжийн дуусахтай таарахгүй бол анхааруулга */
+async function chainWarning(shiftId: string): Promise<string> {
+  const { next, mismatches } = await shiftChain(shiftId);
+  if (!next || !mismatches.next.length) return "";
+  return ` ⚠️ Дараагийн ээлжийн эхлэх заалт таарахгүй байна (${mismatches.next.map((m) => `${m.nozzle}: ${m.expected} ≠ ${m.actual}`).join(", ")}) — дараагийн ээлжийг дахин нээж шинэчилнэ үү.`;
+}
+
+/** Ээлжийг засварт дахин нээнэ: хаалтын утгуудыг ноорогт буцааж, хэмжилт, төлбөрийн задаргааг устгана. Хаасан цаг хадгалагдана */
+export async function reopenShift(f: FormData): Promise<StationState> {
+  const ctx = await requireStation(f);
+  if ("error" in ctx) return { ok: false, message: ctx.error };
+  const { emp, branchId } = ctx;
+  if (!can(emp, "station.shift.reopen")) return { ok: false, message: "Ээлж дахин нээх эрхгүй байна." };
+  const db = createAdminClient();
+  const id = String(f.get("shift_id") ?? "");
+  const { data: row } = await db.from("station_shifts").select("*").eq("id", id).eq("branch_id", branchId).maybeSingle();
+  const shift = row as StationShift | null;
+  if (!shift || shift.status !== "closed") return { ok: false, message: "Хаагдсан ээлж олдсонгүй." };
+  const { data: other } = await db.from("station_shifts").select("id").eq("branch_id", branchId).eq("status", "open").maybeSingle();
+  if (other) return { ok: false, message: "Энэ станцад нээлттэй ээлж байна. Эхлээд түүнийг хааж байж хуучин ээлжийг засна." };
+
+  const [{ data: rd }, { data: ms }, { data: pays }] = await Promise.all([
+    db.from("shift_readings").select("*").eq("shift_id", id),
+    db.from("tank_measurements").select("*").eq("shift_id", id),
+    db.from("shift_pays").select("pay_type_id, fuel_type_id, qty").eq("shift_id", id),
+  ]);
+  const readings = (rd ?? []) as ShiftReading[];
+  const { nozzles } = await loadStationSetup(emp.organization_id, branchId);
+  const tankOf = new Map(nozzles.map((n) => [n.id, n.tank_id]));
+  // Ноорог: ээлж хаах маягттай ижил түлхүүрүүд
+  const ends: Record<string, string> = {};
+  const starts: Record<string, string> = {};
+  const soldByTank = new Map<string, number>();
+  for (const r of readings) {
+    if (r.end_reading != null) ends[r.nozzle_id] = String(Number(r.end_reading));
+    starts[r.nozzle_id] = String(Number(r.start_reading));
+    const t = tankOf.get(r.nozzle_id);
+    if (t) soldByTank.set(t, (soldByTank.get(t) ?? 0) + Number(r.liters ?? 0));
+  }
+  const dip: Record<string, string> = {};
+  const book: Record<string, string> = {};
+  for (const m of (ms ?? []) as { tank_id: string; liters: number; height_cm: number | null; sg: number | null; temp_c: number | null; book_liters: number | null }[]) {
+    if (m.height_cm != null) dip[`h:${m.tank_id}`] = String(Number(m.height_cm));
+    dip[`l:${m.tank_id}`] = String(Number(m.liters));
+    if (m.sg != null) dip[`sg:${m.tank_id}`] = String(Number(m.sg));
+    dip[`src:${m.tank_id}`] = "sg";
+    if (m.temp_c != null) dip[`t:${m.tank_id}`] = String(Number(m.temp_c));
+    // Энэ ээлжийн өмнөх дансны үлдэгдэл = хаах үеийн данс + энэ ээлжийн борлуулалт
+    if (m.book_liters != null) book[m.tank_id] = String(round3(Number(m.book_liters) + (soldByTank.get(m.tank_id) ?? 0)));
+  }
+  const pay: Record<string, string> = {};
+  for (const p of (pays ?? []) as { pay_type_id: string | null; fuel_type_id: string | null; qty: number }[])
+    if (p.pay_type_id) pay[payKey(p.pay_type_id, p.fuel_type_id)] = String(Number(p.qty));
+  const draft: CloseDraft = {
+    ends,
+    starts,
+    dip,
+    pay,
+    book,
+    counted: shift.pay_cash != null ? String(Number(shift.pay_cash)) : "",
+    handover: shift.handover_cash != null ? String(Number(shift.handover_cash)) : "",
+    note: shift.note ?? "",
+    att: (shift.attendant_ids ?? []).join(","),
+  };
+
+  // Нээх (өөр хүн зэрэг нээвэл цуцлагдана); closed_at, closed_by нь «дахин нээсэн» тэмдэг болж үлдэнэ
+  const { data: opened } = await db
+    .from("station_shifts")
+    .update({ status: "open", close_draft: draft, close_draft_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("status", "closed")
+    .select("id");
+  if (!opened?.length) return { ok: false, message: "Ээлжийг нээж чадсангүй." };
+  await Promise.all([
+    db.from("tank_measurements").delete().eq("shift_id", id),
+    db.from("shift_pays").delete().eq("shift_id", id),
+    db.from("shift_readings").update({ end_reading: null, liters: null, amount: null }).eq("shift_id", id),
+  ]);
+  revalidatePath(stationPath(branchId), "layout");
+  return { ok: true, message: "Ээлжийг дахин нээлээ. «Ээлж» цэснээс засаад дахин хаана уу." };
+}
+
+/** Ээлжийг бүхэлд нь устгана (админ). Орлого, талон устахгүй — ээлжээс салгагдана */
+export async function deleteShift(f: FormData): Promise<StationState> {
+  const ctx = await requireStation(f);
+  if ("error" in ctx) return { ok: false, message: ctx.error };
+  const { emp, branchId } = ctx;
+  if (!can(emp, "station.shift.delete")) return { ok: false, message: "Ээлж устгах эрхгүй байна." };
+  const db = createAdminClient();
+  const id = String(f.get("shift_id") ?? "");
+  const { data: shift } = await db.from("station_shifts").select("id").eq("id", id).eq("branch_id", branchId).maybeSingle();
+  if (!shift) return { ok: false, message: "Ээлж олдсонгүй." };
+  const { next } = await shiftChain(id);
+  // Савны хэмжилт ээлжгүй үлдвэл савны үлдэгдлийн тооцоонд орсоор байх тул хамт устгана
+  await db.from("tank_measurements").delete().eq("shift_id", id);
+  // Шилжүүлгээр хүлээн авагч станцад үүссэн орлого (0028-аас өмнө receipt_id багана байхгүй бол алгасна)
+  const { data: tr } = await db.from("station_fuel_moves").select("receipt_id").eq("shift_id", id).not("receipt_id", "is", null);
+  const recIds = (tr ?? []).map((r) => r.receipt_id as string);
+  if (recIds.length) await db.from("fuel_receipts").delete().in("id", recIds);
+  const { error } = await db.from("station_shifts").delete().eq("id", id);
+  if (error) return { ok: false, message: "Устгаж чадсангүй." };
+  revalidatePath(stationPath(branchId), "layout");
+  return { ok: true, message: next ? "Ээлжийг устгалаа. ⚠️ Дараагийн ээлжийн эхлэх заалт өмнөх ээлжийнхтэй таарахгүй болсон байж магадгүй — шалгаад шинэчилнэ үү." : "Ээлжийг устгалаа." };
 }

@@ -320,7 +320,10 @@ export function CloseShiftForm({
   moveSums = emptySums(),
   priceChanges = {},
   pendingPrice = [],
+  editStarts = false,
 }: {
+  /** Админ засварт дахин нээсэн ээлжийн эхлэх заалтыг засна */
+  editStarts?: boolean;
   /** Ээлжийн дундуур үнэ өөрчлөгдсөн хошуу: шинэ үнэ эхэлсэн заалт, хуучин үнэ */
   priceChanges?: Record<string, PriceSplit>;
   /** Үнэ өөрчлөгдсөн ч заалт бичээгүй хошуунууд («Үнэ өөрчлөлт» цэснээс бичнэ) */
@@ -348,6 +351,7 @@ export function CloseShiftForm({
   const obj = (k: string) => (draft && typeof draft[k] === "object" ? (draft[k] as Record<string, string>) : {});
   const str = (k: string) => (draft && typeof draft[k] === "string" ? (draft[k] as string) : "");
   const [ends, setEnds] = useState<Record<string, string>>(obj("ends"));
+  const [startsIn, setStartsIn] = useState<Record<string, string>>(obj("starts"));
   const [dip, setDip] = useState<Record<string, string>>(obj("dip"));
   const [pay, setPay] = useState<Record<string, string>>(obj("pay"));
   const [counted, setCounted] = useState(str("counted"));
@@ -364,7 +368,7 @@ export function CloseShiftForm({
     fn(v);
     setDirty(true);
   };
-  const snapshot = () => ({ ends, dip, pay, counted, handover, note, att: att.join(",") });
+  const snapshot = () => ({ ends, starts: startsIn, dip, pay, counted, handover, note, att: att.join(","), book: obj("book") });
   const saveDraft = (section: number) =>
     startSave(async () => {
       const fd = new FormData();
@@ -401,6 +405,7 @@ export function CloseShiftForm({
       const s = (k: string) => (typeof local.d[k] === "string" ? (local.d[k] as string) : "");
       /* eslint-disable react-hooks/set-state-in-effect -- нэг удаагийн сэргээлт (SSR-д localStorage байхгүй) */
       setEnds(o("ends"));
+      setStartsIn(o("starts"));
       setDip(o("dip"));
       setPay(o("pay"));
       setCounted(s("counted"));
@@ -416,11 +421,12 @@ export function CloseShiftForm({
   useEffect(() => {
     if (!dirty) return;
     try {
-      localStorage.setItem(localKey, JSON.stringify({ at: new Date().toISOString(), d: { ends, dip, pay, counted, handover, note, att: att.join(",") } }));
+      localStorage.setItem(localKey, JSON.stringify({ at: new Date().toISOString(), d: { ends, starts: startsIn, dip, pay, counted, handover, note, att: att.join(","), book: obj("book") } }));
     } catch {
       // хадгалах зай дүүрсэн г.м.
     }
-  }, [dirty, localKey, ends, dip, pay, counted, handover, note, att]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- obj("book") нь серверийн ноорогоос (өөрчлөгдөхгүй)
+  }, [dirty, localKey, ends, startsIn, dip, pay, counted, handover, note, att]);
   // Ээлж амжилттай хаагдвал нөөцийг устгана
   useEffect(() => {
     if (state?.ok) localStorage.removeItem(localKey);
@@ -449,7 +455,7 @@ export function CloseShiftForm({
     .filter((n) => starts[n.id] != null)
     .map((n) => {
       const end = parse(ends[n.id] ?? "");
-      const start = starts[n.id];
+      const start = editStarts ? (parse(startsIn[n.id] ?? "") ?? starts[n.id]) : starts[n.id];
       const test = moveSums.test[n.id] ?? 0;
       const bad = end != null && end < start;
       const overTest = end != null && !bad && test > round2(end - start);
@@ -527,7 +533,18 @@ export function CloseShiftForm({
                   <b className="font-medium">{nozzleLabel(n.name)}</b>
                   <span className="block text-[11px] text-gray-400 sm:hidden">Эхлэх: {start}</span>
                 </span>
-                <span className="hidden text-right text-xs tabular-nums text-gray-500 sm:block">{start}</span>
+                {editStarts ? (
+                  <NumInput
+                    name={`start_${n.id}`}
+                    value={startsIn[n.id] ?? String(starts[n.id])}
+                    onChange={(ev) => touch(setStartsIn)({ ...startsIn, [n.id]: ev.target.value })}
+                    required
+                    title="Эхлэх заалт (админ засна)"
+                    className="input py-1.5 text-right tabular-nums"
+                  />
+                ) : (
+                  <span className="hidden text-right text-xs tabular-nums text-gray-500 sm:block">{start}</span>
+                )}
                 <NumInput
                   name={`end_${n.id}`}
                   value={ends[n.id] ?? ""}

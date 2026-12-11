@@ -4,18 +4,20 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { loadStationSetup } from "@/lib/station";
 import { stationRangeFrom } from "@/lib/station-range";
 import { fmtLiters, fmtMoney, round2, round3 } from "@/lib/station-calc";
-import { MOVE_META, testErrorPct, type MoveKind } from "@/lib/fuel-moves";
+import { isTankMove, MOVE_META, testErrorPct, type MoveKind } from "@/lib/fuel-moves";
 import { addDays, fmtDateTime, todayUB } from "@/lib/time";
 import { DateRangeFields } from "@/components/date-range-fields";
 import { RememberRange } from "@/components/remember-range";
 import { ConfirmButton } from "@/components/confirm-button";
 import { deleteMove } from "./actions";
-import { MoveForm } from "./move-form";
+import { MoveForm, type MoveTank, type MoveTarget } from "./move-form";
 
 type Move = {
   id: string;
   shift_id: string;
   nozzle_name: string | null;
+  tank_id?: string | null;
+  target_name?: string | null;
   product: string | null;
   liters: number;
   price: number | null;
@@ -40,7 +42,7 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
   const db = createAdminClient();
   const { from, to, notice } = await stationRangeFrom(sp);
 
-  const [{ nozzles }, { data: open }, hist] = await Promise.all([
+  const [{ nozzles, tanks }, { data: open }, hist] = await Promise.all([
     loadStationSetup(emp.organization_id, station.id),
     db.from("station_shifts").select("id").eq("branch_id", station.id).eq("status", "open").maybeSingle(),
     db
@@ -66,6 +68,24 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
     current = (cur ?? []) as Move[];
     const inShift = new Set((rs ?? []).map((r) => r.nozzle_id as string));
     formNozzles = nozzles.filter((n) => inShift.has(n.id)).map((n) => ({ id: n.id, name: n.name, fuel: n.fuel.name, price: n.fuel.price, tank: n.tank.name }));
+  }
+  // Шилжүүлэг / акт: станцын савнууд; шилжүүлэх салбарууд (бусад ШТС — савтай нь, агуулах г.м.)
+  const tankOpts: MoveTank[] = tanks.map((t) => ({ id: t.id, name: t.name, fuel: t.fuel.name, fuelId: t.fuel.id, price: t.fuel.price }));
+  const tankName = new Map(tanks.map((t) => [t.id, t.name]));
+  let targets: MoveTarget[] = [];
+  if (kind === "transfer" && open && !missing) {
+    const [{ data: units }, { data: tts }, { data: fts }] = await Promise.all([
+      db.from("units").select("id, name, is_station").eq("organization_id", emp.organization_id).eq("is_active", true).neq("id", station.id).order("name"),
+      db.from("station_tanks").select("id, name, branch_id, fuel_type_id").eq("organization_id", emp.organization_id).eq("is_active", true).order("name"),
+      db.from("fuel_types").select("id, name").eq("organization_id", emp.organization_id),
+    ]);
+    const fuelName = new Map((fts ?? []).map((x) => [x.id as string, x.name as string]));
+    targets = (units ?? []).map((u) => ({
+      id: u.id,
+      name: u.name,
+      is_station: !!u.is_station,
+      tanks: (tts ?? []).filter((t) => t.branch_id === u.id).map((t) => ({ id: t.id, name: t.name, fuel: fuelName.get(t.fuel_type_id) ?? "", fuelId: t.fuel_type_id, price: 0 })),
+    }));
   }
   // Гэрээт: ШТС-ийн гэрээт харилцагч (бүх ШТС эсвэл энэ станц); дотоод: зөвшөөрсөн хүн сонгох ажилтнууд
   const pick = (rows: { id: string; name: string; register?: string | null }[] | null) =>
@@ -105,18 +125,18 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
       </section>
 
       {missing ? (
-        <section className="card max-w-2xl text-sm text-amber-700">Админ: Supabase дээр <b>0024_fuel_moves.sql</b> migration-ийг ажиллуулсны дараа энэ цэс ажиллана.</section>
+        <section className="card max-w-2xl text-sm text-amber-700">Админ: Supabase дээр <b>{isTankMove(kind) ? "0028_transfer_act_import.sql" : "0024_fuel_moves.sql"}</b> migration-ийг ажиллуулсны дараа энэ цэс ажиллана.</section>
       ) : open ? (
         <div className="max-w-2xl space-y-4">
-          <MoveForm stationId={station.id} kind={kind} nozzles={formNozzles} customers={customers} employees={employees} />
+          <MoveForm stationId={station.id} kind={kind} nozzles={formNozzles} customers={customers} employees={employees} tanks={tankOpts} targets={targets} />
           <section className="card">
             <h2 className="mb-2 font-semibold">Энэ ээлжийн бүртгэл</h2>
             {current.length === 0 ? (
               <p className="py-3 text-center text-sm text-gray-400">Бүртгэл алга</p>
             ) : (
               <>
-                <MoveTable kind={kind} rows={current} empName={empName} stationId={station.id} canDelete />
-                <p className="mt-2 text-[11px] text-gray-400">Ээлж хаагдтал устгаж засна. Ээлж хаахад {kind === "test" ? "хошууны борлуулалтаас хасагдана" : "төлбөрийн сувагт автоматаар орно"}.</p>
+                <MoveTable kind={kind} rows={current} empName={empName} stationId={station.id} tankName={tankName} canDelete />
+                <p className="mt-2 text-[11px] text-gray-400">Ээлж хаагдтал устгаж засна. {kind === "test" ? "Ээлж хаахад хошууны борлуулалтаас хасагдана" : isTankMove(kind) ? "Савны дансны үлдэгдлээс хасагдсан (борлуулалтад орохгүй)" : "Ээлж хаахад төлбөрийн сувагт автоматаар орно"}.</p>
               </>
             )}
           </section>
@@ -142,7 +162,7 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
               <>
                 <Summary kind={kind} rows={rows} />
                 <div className="mt-3">
-                  <MoveTable kind={kind} rows={rows} empName={empName} stationId={station.id} />
+                  <MoveTable kind={kind} rows={rows} empName={empName} stationId={station.id} tankName={tankName} />
                 </div>
               </>
             )}
@@ -167,12 +187,14 @@ function Summary({ kind, rows }: { kind: MoveKind; rows: Move[] }) {
     return [...m].sort((a, b) => b[1].l - a[1].l);
   };
   const byProduct = group((r) => r.product ?? "—");
-  const byCompany = kind === "contract" ? group((r) => r.company ?? "—") : [];
+  const byCompany = kind === "contract" ? group((r) => r.company ?? "—") : kind === "transfer" ? group((r) => r.target_name ?? "—") : kind === "act" ? group((r) => r.purpose ?? "—") : [];
   const total = rows.reduce((a, r) => ({ l: round3(a.l + lit(r)), amt: round2(a.amt + Number(r.amount ?? 0)) }), { l: 0, amt: 0 });
   return (
     <div className="flex flex-col gap-3 md:flex-row">
-      <SumBlock title="Бүтээгдэхүүнээр" list={byProduct} total={total} money={kind !== "test"} />
-      {kind === "contract" && <SumBlock title="Харилцагчаар" list={byCompany} total={total} money />}
+      <SumBlock title="Бүтээгдэхүүнээр" list={byProduct} total={total} money={kind === "internal" || kind === "contract"} />
+      {byCompany.length > 0 && (
+        <SumBlock title={kind === "transfer" ? "Хүлээн авагчаар" : kind === "act" ? "Шалтгаанаар" : "Харилцагчаар"} list={byCompany} total={total} money={kind === "contract"} />
+      )}
     </div>
   );
 }
@@ -197,7 +219,60 @@ function SumBlock({ title, list, total, money }: { title: string; list: [string,
   );
 }
 
-function MoveTable({ kind, rows, empName, stationId, canDelete = false }: { kind: MoveKind; rows: Move[]; empName: Map<string, string>; stationId: string; canDelete?: boolean }) {
+function MoveTable({
+  kind,
+  rows,
+  empName,
+  stationId,
+  tankName,
+  canDelete = false,
+}: {
+  kind: MoveKind;
+  rows: Move[];
+  empName: Map<string, string>;
+  stationId: string;
+  tankName: Map<string, string>;
+  canDelete?: boolean;
+}) {
+  if (isTankMove(kind))
+    return (
+      <div className="overflow-x-auto">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Огноо</th>
+              <th>Сав</th>
+              <th className="text-right">Литр</th>
+              <th>{kind === "transfer" ? "Хаашаа" : "Шалтгаан"}</th>
+              <th>{kind === "transfer" ? "Падаан · машин · жолооч" : "Акт №"}</th>
+              <th>Бүртгэсэн</th>
+              {canDelete && <th />}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td className="whitespace-nowrap text-xs">{fmtDateTime(r.created_at)}</td>
+                <td className="whitespace-nowrap">{(r.tank_id && tankName.get(r.tank_id)) ?? "—"} <span className="text-xs text-gray-400">· {r.product}</span></td>
+                <td className="text-right tabular-nums">{fmtLiters(Number(r.liters))}</td>
+                <td>{kind === "transfer" ? r.target_name : r.purpose}</td>
+                <td className="whitespace-nowrap text-xs">{[r.doc_no, r.plate, r.driver].filter(Boolean).join(" · ")}</td>
+                <td className="whitespace-nowrap text-xs text-gray-500">{empName.get(r.created_by) ?? ""}{r.note && <span className="block text-gray-400">{r.note}</span>}</td>
+                {canDelete && (
+                  <td>
+                    <form action={deleteMove}>
+                      <input type="hidden" name="station_id" value={stationId} />
+                      <input type="hidden" name="id" value={r.id} />
+                      <ConfirmButton message={kind === "transfer" ? "Энэ шилжүүлгийг устгах уу? Хүлээн авагч станцын орлого хамт устна." : "Энэ актыг устгах уу?"}>Устгах</ConfirmButton>
+                    </form>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
   return (
     <div className="overflow-x-auto">
       <table className="table">

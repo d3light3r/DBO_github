@@ -66,9 +66,15 @@ export default async function StationConfigPage({ searchParams }: { searchParams
   const tanks = ((tk ?? []) as Tank[]).sort((a, b) => Number(a.tank_no || 1e9) - Number(b.tank_no || 1e9) || a.name.localeCompare(b.name));
   const nozzles = (nz ?? []) as Nozzle[];
   const tankLabel = (t: Tank) => `${t.tank_no ? `${t.tank_no}-р сав` : t.name} · ${fuelName(t.fuel_type_id)}`;
-  const { data: cal } = tanks.length ? await db.from("tank_calibration").select("tank_id").in("tank_id", tanks.map((t) => t.id)) : { data: [] };
-  const calCount = new Map<string, number>();
-  for (const c of cal ?? []) calCount.set(c.tank_id, (calCount.get(c.tank_id) ?? 0) + 1);
+  // Сав тус бүрээр тоолно: нэг асуулга 1000 мөрөөр тасардаг тул бүх савны мөрийг нийлүүлж татвал сүүлийн савнууд 0 гарна
+  const calCount = new Map<string, number>(
+    await Promise.all(
+      tanks.map(async (t) => {
+        const { count } = await db.from("tank_calibration").select("tank_id", { count: "exact", head: true }).eq("tank_id", t.id);
+        return [t.id, count ?? 0] as [string, number];
+      }),
+    ),
+  );
   const today = todayUB();
 
   return (

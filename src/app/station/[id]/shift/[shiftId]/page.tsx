@@ -5,6 +5,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fmtLiters, fmtMoney, round3 } from "@/lib/station-calc";
 import { fmtDateTime } from "@/lib/time";
 import type { FuelReceipt, StationShift } from "@/lib/types";
+import { shiftChain } from "@/lib/station-data";
+import { can } from "@/lib/permissions";
+import { ShiftAdminActions } from "./admin-actions";
 
 type Reading = {
   id: string;
@@ -21,7 +24,7 @@ type Reading = {
   nozzle: { name: string; tank: { name: string; fuel: { name: string } | null } | null } | null;
 };
 type PayLine = { pay_name: string; product: string | null; qty: number; amount: number; calc: string; kind: string };
-type Measure = { id: string; liters: number; book_liters: number | null; tank: { name: string; fuel: { name: string } | null } | null };
+type Measure = { id: string; liters: number; book_liters: number | null; aanb_status?: string | null; tank: { name: string; fuel: { name: string } | null } | null };
 
 export default async function ShiftDetail({
   params,
@@ -43,7 +46,7 @@ export default async function ShiftDetail({
 
   const [{ data: rd }, { data: ms }, { data: rc }, { data: emps }, { data: sp }] = await Promise.all([
     db.from("shift_readings").select("*, nozzle:station_nozzles(name, tank:station_tanks(name, fuel:fuel_types(name)))").eq("shift_id", id),
-    db.from("tank_measurements").select("id, liters, book_liters, tank:station_tanks(name, fuel:fuel_types(name))").eq("shift_id", id),
+    db.from("tank_measurements").select("*, tank:station_tanks(name, fuel:fuel_types(name))").eq("shift_id", id),
     db.from("fuel_receipts").select("*").eq("shift_id", id).order("received_at"),
     db.from("employees").select("id, full_name").eq("organization_id", me.organization_id),
     db.from("shift_pays").select("pay_name, product, qty, amount, calc, kind").eq("shift_id", id).order("pay_name"),
@@ -64,6 +67,15 @@ export default async function ShiftDetail({
   const name = (eid: string | null) => (emps ?? []).find((e) => e.id === eid)?.full_name ?? "";
   const d = Number(s.difference ?? 0);
   const handDiff = Number(s.handover_received) - Number(s.handover_expected);
+  // Ээлжийн гинж: өмнөх дуусах = энэ эхлэх, энэ дуусах = дараагийн эхлэх (дундаас нь засах / устгахад алдагдана)
+  const chain = await shiftChain(id);
+  const shiftHref = (sid: string) => `/station/${station.id}/shift/${sid}${back ? `?${back}${fromAll ? "&back=all" : ""}` : ""}`;
+  const mayReopen = can(me, "station.shift.reopen");
+  const mayDelete = can(me, "station.shift.delete");
+  const { data: openOther } = mayReopen
+    ? await db.from("station_shifts").select("id").eq("branch_id", station.id).eq("status", "open").neq("id", id).maybeSingle()
+    : { data: null };
+  const aanbSent = measures.some((m) => /^ИЛГЭЭСЭН/.test(m.aanb_status ?? ""));
 
   return (
     <div className="max-w-4xl space-y-6">
@@ -77,6 +89,19 @@ export default async function ShiftDetail({
         </p>
         {(s.attendant_names?.length ?? 0) > 0 && <p className="text-sm text-gray-600">👥 Түгээгчид: {s.attendant_names!.join(", ")}</p>}
       </div>
+
+      {chain.mismatches.prev.length > 0 && chain.prev && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          ⚠️ Энэ ээлжийн эхлэх заалт <Link href={shiftHref(chain.prev.id)} className="underline">өмнөх ээлжийн</Link> дуусах заалттай таарахгүй:{" "}
+          {chain.mismatches.prev.map((m) => `${m.nozzle}: ${m.expected} ≠ ${m.actual}`).join(", ")}. Энэ ээлжийг дахин нээж шинэчилнэ үү.
+        </p>
+      )}
+      {chain.mismatches.next.length > 0 && chain.next && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          ⚠️ <Link href={shiftHref(chain.next.id)} className="underline">Дараагийн ээлжийн</Link> эхлэх заалт энэ ээлжийн дуусах заалттай таарахгүй:{" "}
+          {chain.mismatches.next.map((m) => `${m.nozzle}: ${m.expected} ≠ ${m.actual}`).join(", ")}. Дараагийн ээлжийг дахин нээж шинэчилнэ үү.
+        </p>
+      )}
 
       <section className="card overflow-x-auto p-0">
         <h2 className="px-3 pt-3 font-semibold">Тоолуур</h2>
@@ -184,6 +209,18 @@ export default async function ShiftDetail({
             ))}
           </ul>
         </section>
+      )}
+      {(mayReopen || mayDelete) && (
+        <ShiftAdminActions
+          mayReopen={mayReopen}
+          mayDelete={mayDelete}
+          stationId={station.id}
+          shiftId={s.id}
+          closed={s.status === "closed"}
+          aanbSent={aanbSent}
+          canReopen={!openOther}
+          backHref={`/station/${station.id}/report?${back}`}
+        />
       )}
     </div>
   );
