@@ -1,4 +1,5 @@
 import { requirePerm } from "@/lib/auth";
+import { PagedTable } from "@/components/paged-table";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { customerLabel, fmtMoney, groupRuns } from "@/lib/talon";
 import { addDays, fmtDate, fmtDateTime, todayUB } from "@/lib/time";
@@ -36,11 +37,9 @@ export default async function SellPage() {
         {runs.length === 0 ? (
           <p className="py-6 text-center text-sm text-gray-400">Борлуулалт алга</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="table">
-              <thead><tr><th>Сериал</th><th>Харилцагч</th><th className="text-right">Тоо</th><th className="text-right">Дүн</th><th>Зарсан огноо</th><th>Бүртгэсэн</th></tr></thead>
-              <tbody>
-                {runs.map((r) => (
+          <PagedTable
+            head={<tr><th>Сериал</th><th>Харилцагч</th><th className="text-right">Тоо</th><th className="text-right">Дүн</th><th>Зарсан огноо</th><th>Бүртгэсэн</th></tr>}
+            rows={runs.map((r) => (
                   <tr key={r.from + r.first.sold_recorded_at}>
                     <td className="whitespace-nowrap font-mono text-xs">{r.from}{r.count > 1 && ` – ${r.to}`}</td>
                     <td>{customerLabel(r.first.customer)}</td>
@@ -50,9 +49,7 @@ export default async function SellPage() {
                     <td className="whitespace-nowrap text-xs text-gray-500">{fmtDateTime(r.first.sold_recorded_at)} · {r.first.seller?.full_name ?? ""}</td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+          />
         )}
       </section>
     </div>

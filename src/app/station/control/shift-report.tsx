@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PagedTable } from "@/components/paged-table";
 import { Kpi } from "@/app/app/dashboard/kpi";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadStationSetup, tankStatuses, type TankStatus } from "@/lib/station";
@@ -220,16 +221,18 @@ export async function ShiftReport({ emp, stations, f }: { emp: Employee; station
       {/* Бүх ээлж */}
       <section className="card overflow-x-auto p-0">
         <h3 className="px-3 pt-3 font-semibold">Ээлжүүд</h3>
-        <table className="table">
-          <thead>
+        {shifts.length === 0 ? (
+          <p className="py-8 text-center text-sm text-gray-400">Энэ хугацаанд хаагдсан ээлж алга</p>
+        ) : (
+          <PagedTable
+            head={
             <tr>
               {multi && <th>Станц</th>}
               <th>Нээсэн · Хаасан</th><th>Түгээгчид</th><th className="text-right">Литр</th><th className="text-right">Борлуулалт</th>
               <th className="text-right">Бэлэн бус</th><th className="text-right">Байх ёстой бэлэн</th><th className="text-right">Тушаасан</th><th className="text-right">Зөрүү</th><th></th>
             </tr>
-          </thead>
-          <tbody>
-            {shifts.map((s) => {
+            }
+            rows={shifts.map((s) => {
               const d = Number(s.difference ?? 0);
               return (
                 <tr key={s.id} className={d < 0 ? "bg-red-50/60" : ""}>
@@ -249,23 +252,24 @@ export async function ShiftReport({ emp, stations, f }: { emp: Employee; station
                 </tr>
               );
             })}
-            {shifts.length === 0 && <tr><td colSpan={multi ? 10 : 9} className="py-8 text-center text-gray-400">Энэ хугацаанд хаагдсан ээлж алга</td></tr>}
-          </tbody>
-        </table>
+          />
+        )}
       </section>
 
       <div className="grid gap-6 xl:grid-cols-2">
         {/* Савны зөрүү */}
         <section className="card overflow-x-auto p-0">
           <h3 className="px-3 pt-3 font-semibold">Савны хэмжилтийн зөрүү</h3>
-          <table className="table">
-            <thead>
+          {tankRows.length === 0 ? (
+            <p className="py-6 text-center text-sm text-gray-400">Хэмжилт алга</p>
+          ) : (
+            <PagedTable
+              head={
               <tr>
                 <th>Огноо · Сав</th><th className="text-right">Байвал зохих</th><th className="text-right">Хэмжсэн</th><th className="text-right">Зөрүү (л)</th><th className="text-right">Зөрүү (кг)</th>
               </tr>
-            </thead>
-            <tbody>
-              {tankRows.map((m) => {
+              }
+              rows={tankRows.map((m) => {
                 const d = measureDiff(m) ?? 0;
                 const sg = m.sg != null ? Number(m.sg) : null;
                 const dKg = sg ? Math.round(d * sg) : null;
@@ -287,9 +291,8 @@ export async function ShiftReport({ emp, stations, f }: { emp: Employee; station
                   </tr>
                 );
               })}
-              {tankRows.length === 0 && <tr><td colSpan={5} className="py-6 text-center text-gray-400">Хэмжилт алга</td></tr>}
-            </tbody>
-          </table>
+            />
+          )}
           <p className="px-3 pb-3 text-[11px] text-gray-400">
             Зөрүү = хэмжсэн − байвал зохих (өмнөх хэмжилт + хүлээн авсан − борлуулсан). Хасах бол дутагдал.
             {firstMeasures > 0 && ` Анхны хэмжилт (харьцуулах өмнөх үлдэгдэлгүй) ${firstMeasures} мөрийг тооцоогүй.`}
@@ -332,10 +335,12 @@ export async function ShiftReport({ emp, stations, f }: { emp: Employee; station
 
       <section className="card overflow-x-auto p-0">
         <h3 className="px-3 pt-3 font-semibold">Түлш хүлээн авалт</h3>
-        <table className="table">
-          <thead><tr><th>Огноо</th>{multi && <th>Станц</th>}<th>Сав</th><th className="text-right">Литр</th><th>Падаан</th><th>Нийлүүлэгч</th><th>Хүлээн авсан</th></tr></thead>
-          <tbody>
-            {receipts.map((r) => (
+        {receipts.length === 0 ? (
+          <p className="py-6 text-center text-sm text-gray-400">Хүлээн авалт алга</p>
+        ) : (
+          <PagedTable
+            head={<tr><th>Огноо</th>{multi && <th>Станц</th>}<th>Сав</th><th className="text-right">Литр</th><th>Падаан</th><th>Нийлүүлэгч</th><th>Хүлээн авсан</th></tr>}
+            rows={receipts.map((r) => (
               <tr key={r.id}>
                 <td className="whitespace-nowrap text-xs">{fmtDateTime(r.received_at)}</td>
                 {multi && <td>{stName.get(r.branch_id)}</td>}
@@ -346,9 +351,8 @@ export async function ShiftReport({ emp, stations, f }: { emp: Employee; station
                 <td className="text-xs">{empName.get(r.received_by) ?? ""}</td>
               </tr>
             ))}
-            {receipts.length === 0 && <tr><td colSpan={multi ? 7 : 6} className="py-6 text-center text-gray-400">Хүлээн авалт алга</td></tr>}
-          </tbody>
-        </table>
+          />
+        )}
       </section>
     </div>
   );

@@ -1,3 +1,4 @@
+import { PagedTable } from "@/components/paged-table";
 import Form from "next/form";
 import { requirePerm } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -54,12 +55,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
       </div>
 
       <div className="card overflow-x-auto p-0">
-        <table className="table">
-          <thead>
-            <tr><th>Ажилтан</th><th>Утасны бүртгэл</th><th>Холбогдсон утас</th></tr>
-          </thead>
-          <tbody>
-            {emps.map((emp) => {
+        {emps.length === 0 ? (<p className="py-6 text-center text-sm text-gray-400">Ажилтан олдсонгүй</p>) : (<PagedTable head={<tr><th>Ажилтан</th><th>Утасны бүртгэл</th><th>Холбогдсон утас</th></tr>} rows={emps.map((emp) => {
               const approved = devices.find((x) => x.employee_id === emp.id && x.status === "approved");
               const pending = devices.find((x) => x.employee_id === emp.id && x.status === "pending");
               return (
@@ -109,10 +105,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
                   </td>
                 </tr>
               );
-            })}
-            {emps.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-gray-400">Ажилтан олдсонгүй</td></tr>}
-          </tbody>
-        </table>
+            })} />)}
       </div>
       <p className="text-xs text-gray-500">
         Батлахаас өмнө тухайн ажилтан өөрөө, өөрийн утаснаас хүсэлт илгээснийг шалгаарай. Шинэ утсыг батлахад хуучин нь автоматаар цуцлагдана.

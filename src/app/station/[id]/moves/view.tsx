@@ -9,6 +9,9 @@ import { addDays, fmtDateTime, todayUB } from "@/lib/time";
 import { DateRangeFields } from "@/components/date-range-fields";
 import { RememberRange } from "@/components/remember-range";
 import { ConfirmButton } from "@/components/confirm-button";
+import { PagedTable } from "@/components/paged-table";
+import { can } from "@/lib/permissions";
+import { EditMove } from "./edit-move";
 import { deleteMove } from "./actions";
 import { MoveForm, type MoveTank, type MoveTarget } from "./move-form";
 
@@ -25,6 +28,7 @@ type Move = {
   meter_liters: number | null;
   measure_no: string | null;
   company: string | null;
+  contract_customer_id?: string | null;
   driver: string | null;
   plate: string | null;
   purpose: string | null;
@@ -33,7 +37,11 @@ type Move = {
   note: string | null;
   created_by: string;
   created_at: string;
+  shift?: { status: string } | null;
 };
+
+/** Засах / устгах: нээлттэй ээлжийнхийг хэн ч, хаагдсан ээлжийнхийг эрхтэй хүн */
+type Rights = { openId: string | null; edit: boolean; del: boolean };
 
 /** Залин / Дотоод хэрэгцээ / Гэрээт борлуулалтын цэс: бүртгэх маягт, энэ ээлжийн бүртгэл, огноогоор түүвэр */
 export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; sp: Record<string, string | undefined> }) {
@@ -47,7 +55,7 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
     db.from("station_shifts").select("id").eq("branch_id", station.id).eq("status", "open").maybeSingle(),
     db
       .from("station_fuel_moves")
-      .select("*")
+      .select("*, shift:station_shifts(status)")
       .eq("branch_id", station.id)
       .eq("kind", kind)
       .gte("created_at", `${from}T00:00:00+08:00`)
@@ -91,7 +99,7 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
   const pick = (rows: { id: string; name: string; register?: string | null }[] | null) =>
     (rows ?? []).map((r) => ({ id: r.id, name: r.name, register: r.register ?? null }));
   const customers =
-    kind === "contract" && open && !missing
+    kind === "contract" && !missing
       ? pick(
           (
             await db
@@ -113,6 +121,7 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
         )
       : [];
 
+  const rights: Rights = { openId: open?.id ?? null, edit: can(emp, "station.record.edit"), del: can(emp, "station.record.delete") };
   const empIds = [...new Set([...rows, ...current].map((r) => r.created_by))];
   const { data: emps } = empIds.length ? await db.from("employees").select("id, full_name").in("id", empIds) : { data: [] };
   const empName = new Map((emps ?? []).map((e) => [e.id as string, e.full_name as string]));
@@ -135,7 +144,7 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
               <p className="py-3 text-center text-sm text-gray-400">Бүртгэл алга</p>
             ) : (
               <>
-                <MoveTable kind={kind} rows={current} empName={empName} stationId={station.id} tankName={tankName} canDelete />
+                <MoveTable kind={kind} rows={current} empName={empName} stationId={station.id} tankName={tankName} rights={rights} customers={customers} />
                 <p className="mt-2 text-[11px] text-gray-400">Ээлж хаагдтал устгаж засна. {kind === "test" ? "Ээлж хаахад хошууны борлуулалтаас хасагдана" : isTankMove(kind) ? "Савны дансны үлдэгдлээс хасагдсан (борлуулалтад орохгүй)" : "Ээлж хаахад төлбөрийн сувагт автоматаар орно"}.</p>
               </>
             )}
@@ -162,7 +171,7 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
               <>
                 <Summary kind={kind} rows={rows} />
                 <div className="mt-3">
-                  <MoveTable kind={kind} rows={rows} empName={empName} stationId={station.id} tankName={tankName} />
+                  <MoveTable kind={kind} rows={rows} empName={empName} stationId={station.id} tankName={tankName} rights={rights} customers={customers} />
                 </div>
               </>
             )}
@@ -225,121 +234,127 @@ function MoveTable({
   empName,
   stationId,
   tankName,
-  canDelete = false,
+  rights,
+  customers,
 }: {
   kind: MoveKind;
   rows: Move[];
   empName: Map<string, string>;
   stationId: string;
   tankName: Map<string, string>;
-  canDelete?: boolean;
+  rights: Rights;
+  customers: { id: string; name: string }[];
 }) {
+  // Нээлттэй ээлжийнх (энэ ээлжийн хүснэгт эсвэл түүвэрт shift.status = open)
+  const isOpen = (r: Move) => r.shift_id === rights.openId || r.shift?.status === "open";
+  const anyAction = rows.some((r) => isOpen(r)) || rights.edit || rights.del;
+  const actions = (r: Move) => {
+    const open = isOpen(r);
+    const mayEdit = open || rights.edit;
+    const mayDel = open || rights.del;
+    if (!mayEdit && !mayDel) return <td />;
+    const msg =
+      kind === "transfer"
+        ? "Энэ шилжүүлгийг устгах уу? Хүлээн авагч станцын орлого хамт устна."
+        : `Энэ бичилтийг устгах уу?${open ? "" : " Хаагдсан ээлжийн дүн дахин бодогдоно."}`;
+    return (
+      <td className="whitespace-nowrap">
+        <div className="flex items-center gap-2">
+          {mayEdit && <EditMove stationId={stationId} kind={kind} row={r} closed={!open} customers={customers} />}
+          {mayDel && (
+            <form action={deleteMove}>
+              <input type="hidden" name="station_id" value={stationId} />
+              <input type="hidden" name="id" value={r.id} />
+              <ConfirmButton message={msg}>Устгах</ConfirmButton>
+            </form>
+          )}
+        </div>
+      </td>
+    );
+  };
+
   if (isTankMove(kind))
     return (
-      <div className="overflow-x-auto">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Огноо</th>
-              <th>Сав</th>
-              <th className="text-right">Литр</th>
-              <th>{kind === "transfer" ? "Хаашаа" : "Шалтгаан"}</th>
-              <th>{kind === "transfer" ? "Падаан · машин · жолооч" : "Акт №"}</th>
-              <th>Бүртгэсэн</th>
-              {canDelete && <th />}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td className="whitespace-nowrap text-xs">{fmtDateTime(r.created_at)}</td>
-                <td className="whitespace-nowrap">{(r.tank_id && tankName.get(r.tank_id)) ?? "—"} <span className="text-xs text-gray-400">· {r.product}</span></td>
-                <td className="text-right tabular-nums">{fmtLiters(Number(r.liters))}</td>
-                <td>{kind === "transfer" ? r.target_name : r.purpose}</td>
-                <td className="whitespace-nowrap text-xs">{[r.doc_no, r.plate, r.driver].filter(Boolean).join(" · ")}</td>
-                <td className="whitespace-nowrap text-xs text-gray-500">{empName.get(r.created_by) ?? ""}{r.note && <span className="block text-gray-400">{r.note}</span>}</td>
-                {canDelete && (
-                  <td>
-                    <form action={deleteMove}>
-                      <input type="hidden" name="station_id" value={stationId} />
-                      <input type="hidden" name="id" value={r.id} />
-                      <ConfirmButton message={kind === "transfer" ? "Энэ шилжүүлгийг устгах уу? Хүлээн авагч станцын орлого хамт устна." : "Энэ актыг устгах уу?"}>Устгах</ConfirmButton>
-                    </form>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  return (
-    <div className="overflow-x-auto">
-      <table className="table">
-        <thead>
+      <PagedTable
+        head={
           <tr>
             <th>Огноо</th>
-            {kind === "contract" && <th>Харилцагч</th>}
-            <th>Хошуу</th>
+            <th>Сав</th>
+            <th className="text-right">Литр</th>
+            <th>{kind === "transfer" ? "Хаашаа" : "Шалтгаан"}</th>
+            <th>{kind === "transfer" ? "Падаан · машин · жолооч" : "Акт №"}</th>
+            <th>Бүртгэсэн</th>
+            {anyAction && <th />}
+          </tr>
+        }
+        rows={rows.map((r) => (
+          <tr key={r.id}>
+            <td className="whitespace-nowrap text-xs">{fmtDateTime(r.created_at)}</td>
+            <td className="whitespace-nowrap">{(r.tank_id && tankName.get(r.tank_id)) ?? "—"} <span className="text-xs text-gray-400">· {r.product}</span></td>
+            <td className="text-right tabular-nums">{fmtLiters(Number(r.liters))}</td>
+            <td>{kind === "transfer" ? r.target_name : r.purpose}</td>
+            <td className="whitespace-nowrap text-xs">{[r.doc_no, r.plate, r.driver].filter(Boolean).join(" · ")}</td>
+            <td className="whitespace-nowrap text-xs text-gray-500">{empName.get(r.created_by) ?? ""}{r.note && <span className="block text-gray-400">{r.note}</span>}</td>
+            {anyAction && actions(r)}
+          </tr>
+        ))}
+      />
+    );
+  return (
+    <PagedTable
+      head={
+        <tr>
+          <th>Огноо</th>
+          {kind === "contract" && <th>Харилцагч</th>}
+          <th>Хошуу</th>
+          {kind === "test" ? (
+            <>
+              <th className="text-right">Тоолуур л</th>
+              <th className="text-right">Мерник л</th>
+              <th className="text-right">Алдаа %</th>
+              <th>Мерник №</th>
+            </>
+          ) : (
+            <>
+              <th className="text-right">Литр</th>
+              <th className="text-right">Дүн</th>
+              {kind === "internal" && <th>Зориулалт</th>}
+              <th>Машин · жолооч</th>
+              {kind === "internal" && <th>Зөвшөөрсөн</th>}
+            </>
+          )}
+          <th>Бүртгэсэн</th>
+          {anyAction && <th />}
+        </tr>
+      }
+      rows={rows.map((r) => {
+        const err = kind === "test" ? testErrorPct(Number(r.liters), r.meter_liters != null ? Number(r.meter_liters) : null) : null;
+        return (
+          <tr key={r.id}>
+            <td className="whitespace-nowrap text-xs">{fmtDateTime(r.created_at)}</td>
+            {kind === "contract" && <td className="font-medium">{r.company}</td>}
+            <td className="whitespace-nowrap">{r.nozzle_name} <span className="text-xs text-gray-400">· {r.product}</span></td>
             {kind === "test" ? (
               <>
-                <th className="text-right">Тоолуур л</th>
-                <th className="text-right">Мерник л</th>
-                <th className="text-right">Алдаа %</th>
-                <th>Мерник №</th>
+                <td className="text-right tabular-nums">{r.meter_liters != null ? fmtLiters(Number(r.meter_liters)) : "—"}</td>
+                <td className="text-right tabular-nums">{fmtLiters(Number(r.liters))}</td>
+                <td className={`text-right tabular-nums ${err != null && Math.abs(err) > 0.5 ? "font-semibold text-brand" : ""}`}>{err != null ? `${err > 0 ? "+" : ""}${err}%` : "—"}</td>
+                <td className="text-xs">{r.measure_no ?? ""}</td>
               </>
             ) : (
               <>
-                <th className="text-right">Литр</th>
-                <th className="text-right">Дүн</th>
-                {kind === "internal" && <th>Зориулалт</th>}
-                <th>Машин · жолооч</th>
-                {kind === "internal" && <th>Зөвшөөрсөн</th>}
+                <td className="text-right tabular-nums">{fmtLiters(Number(r.liters))}</td>
+                <td className="text-right tabular-nums">{fmtMoney(Number(r.amount ?? 0))}</td>
+                {kind === "internal" && <td>{r.purpose}</td>}
+                <td className="whitespace-nowrap text-xs">{[r.plate, r.driver].filter(Boolean).join(" · ")}</td>
+                {kind === "internal" && <td className="text-xs">{r.approver ?? ""}</td>}
               </>
             )}
-            <th>Бүртгэсэн</th>
-            {canDelete && <th />}
+            <td className="whitespace-nowrap text-xs text-gray-500">{empName.get(r.created_by) ?? ""}{r.note && <span className="block text-gray-400">{r.note}</span>}</td>
+            {anyAction && actions(r)}
           </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => {
-            const err = kind === "test" ? testErrorPct(Number(r.liters), r.meter_liters != null ? Number(r.meter_liters) : null) : null;
-            return (
-              <tr key={r.id}>
-                <td className="whitespace-nowrap text-xs">{fmtDateTime(r.created_at)}</td>
-                {kind === "contract" && <td className="font-medium">{r.company}</td>}
-                <td className="whitespace-nowrap">{r.nozzle_name} <span className="text-xs text-gray-400">· {r.product}</span></td>
-                {kind === "test" ? (
-                  <>
-                    <td className="text-right tabular-nums">{r.meter_liters != null ? fmtLiters(Number(r.meter_liters)) : "—"}</td>
-                    <td className="text-right tabular-nums">{fmtLiters(Number(r.liters))}</td>
-                    <td className={`text-right tabular-nums ${err != null && Math.abs(err) > 0.5 ? "font-semibold text-brand" : ""}`}>{err != null ? `${err > 0 ? "+" : ""}${err}%` : "—"}</td>
-                    <td className="text-xs">{r.measure_no ?? ""}</td>
-                  </>
-                ) : (
-                  <>
-                    <td className="text-right tabular-nums">{fmtLiters(Number(r.liters))}</td>
-                    <td className="text-right tabular-nums">{fmtMoney(Number(r.amount ?? 0))}</td>
-                    {kind === "internal" && <td>{r.purpose}</td>}
-                    <td className="whitespace-nowrap text-xs">{[r.plate, r.driver].filter(Boolean).join(" · ")}</td>
-                    {kind === "internal" && <td className="text-xs">{r.approver ?? ""}</td>}
-                  </>
-                )}
-                <td className="whitespace-nowrap text-xs text-gray-500">{empName.get(r.created_by) ?? ""}{r.note && <span className="block text-gray-400">{r.note}</span>}</td>
-                {canDelete && (
-                  <td>
-                    <form action={deleteMove}>
-                      <input type="hidden" name="station_id" value={stationId} />
-                      <input type="hidden" name="id" value={r.id} />
-                      <ConfirmButton message="Энэ бүртгэлийг устгах уу?">Устгах</ConfirmButton>
-                    </form>
-                  </td>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+        );
+      })}
+    />
   );
 }

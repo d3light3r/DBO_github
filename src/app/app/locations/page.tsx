@@ -1,3 +1,4 @@
+import { PagedTable } from "@/components/paged-table";
 import Link from "next/link";
 import { requirePerm } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -38,10 +39,7 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
       </div>
       <div>
         <div className="card overflow-x-auto p-0">
-          <table className="table">
-            <thead><tr><th>Нэр</th><th>Байршил</th><th>Радиус</th><th>Wi-Fi IP</th><th>Ажилтан</th><th></th></tr></thead>
-            <tbody>
-              {branches.map((b) => (
+          {branches.length === 0 ? (<p className="py-6 text-center text-sm text-gray-400">Координат нэмээгүй байна</p>) : (<PagedTable head={<tr><th>Нэр</th><th>Байршил</th><th>Радиус</th><th>Wi-Fi IP</th><th>Ажилтан</th><th></th></tr>} rows={branches.map((b) => (
                 <tr key={b.id} className={b.is_active ? "" : "opacity-50"}>
                   <td className="font-medium">{b.name}</td>
                   <td className="text-xs">
@@ -63,10 +61,7 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
                     </div>
                   </td>
                 </tr>
-              ))}
-              {branches.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-gray-400">Координат нэмээгүй байна</td></tr>}
-            </tbody>
-          </table>
+              ))} />)}
         </div>
       </div>
     </div>

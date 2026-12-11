@@ -1,3 +1,4 @@
+import { PagedTable } from "@/components/paged-table";
 import Form from "next/form";
 import Link from "next/link";
 import { requirePerm } from "@/lib/auth";
@@ -54,10 +55,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
       </p>
       <div>
         <div className="card overflow-x-auto p-0">
-          <table className="table">
-            <thead><tr><th>Нэр</th><th>Утас</th><th>Компани</th><th>Алба хэлтэс</th><th>Салбар</th><th>Координат</th><th>Хуваарь</th><th>Эрх</th><th></th></tr></thead>
-            <tbody>
-              {emps.map((e) => (
+          <PagedTable head={<tr><th>Нэр</th><th>Утас</th><th>Компани</th><th>Алба хэлтэс</th><th>Салбар</th><th>Координат</th><th>Хуваарь</th><th>Эрх</th><th></th></tr>} rows={emps.map((e) => (
                 <tr key={e.id} className={e.is_active ? "" : "opacity-40"}>
                   <td><div className="font-medium">{e.full_name}</div><div className="text-xs text-gray-400">{e.emp_code}{e.allow_trip && " · томилолт"}</div></td>
                   <td>{e.phone}</td>
@@ -69,9 +67,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                   <td className="text-xs">{ROLE_LABELS[e.role]}</td>
                   <td><Link className="text-sm text-brand" href={`/app/employees/${e.id}`}>Засах</Link></td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              ))} />
         </div>
       </div>
     </div>

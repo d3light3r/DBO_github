@@ -9,6 +9,9 @@ import { addDays, fmtDateTime, todayUB } from "@/lib/time";
 import { DateRangeFields } from "@/components/date-range-fields";
 import { RememberRange } from "@/components/remember-range";
 import { ConfirmButton } from "@/components/confirm-button";
+import { PagedTable } from "@/components/paged-table";
+import { can } from "@/lib/permissions";
+import { EditPrice } from "./edit-price";
 import { deletePriceChange } from "./actions";
 import { PriceForm, type PriceNozzle } from "./price-form";
 
@@ -23,7 +26,10 @@ type Row = {
   note: string | null;
   created_by: string;
   created_at: string;
+  shift?: { status: string } | null;
 };
+
+type Rights = { openId: string | null; edit: boolean; del: boolean };
 
 /** Үнэ өөрчлөлт: ээлжийн дундуур үнэ өөрчлөгдөхөд хошуу бүрийн шинэ үнэ эхэлсэн заалт (3.5 Үнэ өөрчилсөн акт) */
 export default async function PricePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
@@ -37,7 +43,7 @@ export default async function PricePage({ params, searchParams }: { params: Prom
     db.from("station_shifts").select("id, opened_at").eq("branch_id", station.id).eq("status", "open").maybeSingle(),
     db
       .from("station_price_changes")
-      .select("*")
+      .select("*, shift:station_shifts(status)")
       .eq("branch_id", station.id)
       .gte("created_at", `${from}T00:00:00+08:00`)
       .lt("created_at", `${addDays(to, 1)}T00:00:00+08:00`)
@@ -66,6 +72,7 @@ export default async function PricePage({ params, searchParams }: { params: Prom
       .map((n) => ({ id: n.id, name: n.name, fuel: n.fuel.name, tank: n.tank.name, start: startOf.get(n.id)!, oldPrice: pc.fuels.get(n.fuel.id)!.old_price, newPrice: n.fuel.price }));
   }
 
+  const rights: Rights = { openId: open?.id ?? null, edit: can(emp, "station.record.edit"), del: can(emp, "station.record.delete") };
   const empIds = [...new Set([...rows, ...current].map((r) => r.created_by))];
   const { data: emps } = empIds.length ? await db.from("employees").select("id, full_name").in("id", empIds) : { data: [] };
   const empName = new Map((emps ?? []).map((e) => [e.id as string, e.full_name as string]));
@@ -109,7 +116,7 @@ export default async function PricePage({ params, searchParams }: { params: Prom
           {current.length > 0 && (
             <section className="card">
               <h2 className="mb-2 font-semibold">Энэ ээлжийн заалт</h2>
-              <PriceTable rows={current} empName={empName} stationId={station.id} canDelete />
+              <PriceTable rows={current} empName={empName} stationId={station.id} rights={rights} />
             </section>
           )}
         </div>
@@ -129,7 +136,7 @@ export default async function PricePage({ params, searchParams }: { params: Prom
             {rows.length === 0 ? (
               <p className="py-6 text-center text-sm text-gray-400">Энэ хугацаанд үнэ өөрчлөлт алга</p>
             ) : (
-              <PriceTable rows={rows} empName={empName} stationId={station.id} />
+              <PriceTable rows={rows} empName={empName} stationId={station.id} rights={rights} />
             )}
           </section>
         </>
@@ -138,43 +145,51 @@ export default async function PricePage({ params, searchParams }: { params: Prom
   );
 }
 
-function PriceTable({ rows, empName, stationId, canDelete = false }: { rows: Row[]; empName: Map<string, string>; stationId: string; canDelete?: boolean }) {
+function PriceTable({ rows, empName, stationId, rights }: { rows: Row[]; empName: Map<string, string>; stationId: string; rights: Rights }) {
+  const isOpen = (r: Row) => r.shift_id === rights.openId || r.shift?.status === "open";
+  const anyAction = rows.some(isOpen) || rights.edit || rights.del;
   return (
-    <div className="overflow-x-auto">
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Огноо</th>
-            <th>Хошуу</th>
-            <th className="text-right">Милл заалт</th>
-            <th className="text-right">Хуучин үнэ</th>
-            <th className="text-right">Шинэ үнэ</th>
-            <th>Бүртгэсэн</th>
-            {canDelete && <th />}
+    <PagedTable
+      head={
+        <tr>
+          <th>Огноо</th>
+          <th>Хошуу</th>
+          <th className="text-right">Милл заалт</th>
+          <th className="text-right">Хуучин үнэ</th>
+          <th className="text-right">Шинэ үнэ</th>
+          <th>Бүртгэсэн</th>
+          {anyAction && <th />}
+        </tr>
+      }
+      rows={rows.map((r) => {
+        const open = isOpen(r);
+        const mayEdit = open || rights.edit;
+        const mayDel = open || rights.del;
+        return (
+          <tr key={r.id}>
+            <td className="whitespace-nowrap text-xs">{fmtDateTime(r.created_at)}</td>
+            <td className="whitespace-nowrap">{r.nozzle_name} <span className="text-xs text-gray-400">· {r.product}</span></td>
+            <td className="text-right tabular-nums">{Number(r.reading)}</td>
+            <td className="text-right tabular-nums">{fmtMoney(Number(r.old_price))}</td>
+            <td className="text-right font-medium tabular-nums">{fmtMoney(Number(r.new_price))}</td>
+            <td className="whitespace-nowrap text-xs text-gray-500">{empName.get(r.created_by) ?? ""}{r.note && <span className="block text-gray-400">{r.note}</span>}</td>
+            {anyAction && (
+              <td className="whitespace-nowrap">
+                <div className="flex items-center gap-2">
+                  {mayEdit && <EditPrice stationId={stationId} id={r.id} reading={Number(r.reading)} note={r.note} closed={!open} />}
+                  {mayDel && (
+                    <form action={deletePriceChange}>
+                      <input type="hidden" name="station_id" value={stationId} />
+                      <input type="hidden" name="id" value={r.id} />
+                      <ConfirmButton message={`Энэ заалтыг устгах уу?${open ? "" : " Хаагдсан ээлжийн дүн дахин бодогдоно."}`}>Устгах</ConfirmButton>
+                    </form>
+                  )}
+                </div>
+              </td>
+            )}
           </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id}>
-              <td className="whitespace-nowrap text-xs">{fmtDateTime(r.created_at)}</td>
-              <td className="whitespace-nowrap">{r.nozzle_name} <span className="text-xs text-gray-400">· {r.product}</span></td>
-              <td className="text-right tabular-nums">{Number(r.reading)}</td>
-              <td className="text-right tabular-nums">{fmtMoney(Number(r.old_price))}</td>
-              <td className="text-right font-medium tabular-nums">{fmtMoney(Number(r.new_price))}</td>
-              <td className="whitespace-nowrap text-xs text-gray-500">{empName.get(r.created_by) ?? ""}{r.note && <span className="block text-gray-400">{r.note}</span>}</td>
-              {canDelete && (
-                <td>
-                  <form action={deletePriceChange}>
-                    <input type="hidden" name="station_id" value={stationId} />
-                    <input type="hidden" name="id" value={r.id} />
-                    <ConfirmButton message="Энэ заалтыг устгах уу?">Устгах</ConfirmButton>
-                  </form>
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+        );
+      })}
+    />
   );
 }

@@ -1,3 +1,4 @@
+import { PagedTable } from "@/components/paged-table";
 import { requireAdmin } from "@/lib/auth";
 import { AanbRecentShifts } from "@/components/aanb-recent-shifts";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -209,16 +210,11 @@ export default async function AanbSettingsPage() {
           мөнгө, хошууны заалт, талон явахгүй.
         </p>
         {preview.error && <p className="rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">{preview.error}</p>}
-        <table className="table text-xs">
-          <thead>
-            <tr>
+        {items.length === 0 ? (<p className="py-6 text-center text-sm text-gray-400">Илгээх шинэ хэмжилт алга.</p>) : (<PagedTable className="table text-xs" head={<tr>
               <th>Станц</th><th>Эх</th><th>station_code</th><th>tank_no</th><th>Түлш</th><th>Хэмжсэн (measured_at)</th>
               <th className="text-right">Литр</th><th className="text-right">Кг</th><th className="text-right">Нягт кг/м³</th>
               <th className="text-right">Өндөр мм</th><th className="text-right">°C</th><th>Төлөв</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((i) => (
+            </tr>} rows={items.map((i) => (
               <tr key={i.id} className={i.error ? "bg-red-50/60" : ""}>
                 <td>{i.station}</td>
                 <td className="text-gray-500">{i.source === "shift" ? "Ээлж хаасан" : "Өдрийн тайлан"}</td>
@@ -233,10 +229,7 @@ export default async function AanbSettingsPage() {
                 <td className="text-right tabular-nums">{i.reading?.temperature_c ?? "—"}</td>
                 <td className={i.error ? "text-brand" : "text-emerald-600"}>{i.error ?? "Илгээнэ"}</td>
               </tr>
-            ))}
-            {items.length === 0 && <tr><td colSpan={12} className="py-4 text-center text-gray-400">Илгээх шинэ хэмжилт алга.</td></tr>}
-          </tbody>
-        </table>
+            ))} />)}
         {sendable.length > 0 && (
           <details className="text-xs">
             <summary className="cursor-pointer text-gray-500">ААНБ руу явах JSON (яг илгээх хэлбэрээр)</summary>

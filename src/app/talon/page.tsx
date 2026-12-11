@@ -9,7 +9,7 @@ import { customerIdsFor, parseFilters, talonQuery, type TalonRow } from "@/lib/t
 import { fmtDate, fmtDateTime, todayUB } from "@/lib/time";
 import { DateRangeFields } from "@/components/date-range-fields";
 
-const PAGE = 100;
+const PAGE = 50;
 
 type Summary = { denomination: number; sold_cnt: number; redeemed_cnt: number; outstanding_cnt: number };
 type BranchSum = { branch_id: string | null; denomination: number; cnt: number };
@@ -233,11 +233,12 @@ export default async function TalonsAdmin({ searchParams }: { searchParams: Prom
           <div className="card overflow-x-auto p-0">
             <table className="table">
               <thead>
-                <tr><th>Төрөл</th><th>Сериал</th><th>Харилцагч</th><th>Зарсан огноо</th><th>Оруулсан огноо</th><th>Салбар</th><th>Ажилтан</th><th>Бүртгэсэн</th></tr>
+                <tr><th className="w-8 text-right">№</th><th>Төрөл</th><th>Сериал</th><th>Харилцагч</th><th>Зарсан огноо</th><th>Оруулсан огноо</th><th>Салбар</th><th>Ажилтан</th><th>Бүртгэсэн</th></tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {rows.map((r, i) => (
                   <tr key={r.id}>
+                    <td className="text-right text-xs tabular-nums text-gray-400">{(page - 1) * PAGE + i + 1}</td>
                     <td className="whitespace-nowrap">{fmtMoney(r.denomination)}</td>
                     <td className="font-mono text-xs">{r.serial}</td>
                     <td>{customerLabel(r.customer)}{r.customer?.name && r.customer.register && <span className="block text-[11px] text-gray-400">{r.customer.register}</span>}</td>
@@ -253,15 +254,17 @@ export default async function TalonsAdmin({ searchParams }: { searchParams: Prom
                     </td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={8} className="py-8 text-center text-gray-400">Талон алга</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={9} className="py-8 text-center text-gray-400">Талон алга</td></tr>}
               </tbody>
             </table>
           </div>
           {pages > 1 && (
             <div className="flex items-center justify-center gap-2 text-sm">
+              {page > 1 && <a className="btn-ghost" href={qs({ page: 1 })}>« Эхэнд</a>}
               {page > 1 && <a className="btn-ghost" href={qs({ page: page - 1 })}>← Өмнөх</a>}
               <span className="text-gray-500">{page} / {pages}</span>
               {page < pages && <a className="btn-ghost" href={qs({ page: page + 1 })}>Дараах →</a>}
+              {page < pages && <a className="btn-ghost" href={qs({ page: pages })}>Сүүлд »</a>}
             </div>
           )}
         </div>

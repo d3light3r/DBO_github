@@ -1,3 +1,4 @@
+import { PagedTable } from "@/components/paged-table";
 import { redirect } from "next/navigation";
 import { requireStationPage } from "@/lib/station-access";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -71,18 +72,13 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
         <section className="card">
           <h2 className="mb-2 font-semibold">Өмнөх импортууд</h2>
           <div className="overflow-x-auto">
-            <table className="table">
-              <thead>
-                <tr>
+            <PagedTable head={<tr>
                   <th>Хугацаа</th>
                   <th className="text-right">Ээлж</th>
                   <th>Файл</th>
                   <th>Оруулсан</th>
                   <th />
-                </tr>
-              </thead>
-              <tbody>
-                {(imports.data ?? []).map((x) => (
+                </tr>} rows={(imports.data ?? []).map((x) => (
                   <tr key={x.id}>
                     <td className="whitespace-nowrap">{x.date_from} – {x.date_to}</td>
                     <td className="text-right tabular-nums">{x.shifts}</td>
@@ -92,9 +88,7 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
                       <UndoImportButton stationId={station.id} batch={x.id} label={`${x.date_from} – ${x.date_to}`} />
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                ))} />
           </div>
         </section>
       )}

@@ -1,3 +1,4 @@
+import { PagedTable } from "@/components/paged-table";
 import Form from "next/form";
 import { requirePerm } from "@/lib/auth";
 import { buildReport, reportRange } from "@/lib/report";
@@ -23,15 +24,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </DateRangeFields>
       </Form>
       <div className="card overflow-x-auto p-0">
-        <table className="table">
-          <thead>
-            <tr>
+        <PagedTable head={<tr>
               <th>Ажилтан</th><th>Хэлтэс</th><th>Ажлын өдөр</th><th>Ирсэн</th><th>Тасалсан</th><th>Чөлөө</th>
               <th>Ажилласан</th><th>Хоцорсон</th><th>Илүү цаг (тооцоолсон)</th><th>Илүү цаг (батлагдсан)</th><th>Томилолт</th><th>Явсан бүртгэлгүй</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
+            </tr>} rows={rows.map((r) => (
               <tr key={r.employee.id}>
                 <td className="font-medium">{r.employee.full_name}</td>
                 <td className="text-xs">{r.department}</td>
@@ -46,9 +42,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                 <td>{r.tripCount || "—"}</td>
                 <td className={r.missingCheckout ? "text-amber-700" : ""}>{r.missingCheckout || "—"}</td>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            ))} />
       </div>
       <p className="text-xs text-gray-500">
         Татгалзсан томилолтын бүртгэлийг тооцохгүй. &quot;Тасалсан&quot; нь хуваарийн ажлын өдөр ирц ч, батлагдсан чөлөө ч байхгүй өдөр.

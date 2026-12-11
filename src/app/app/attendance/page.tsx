@@ -1,3 +1,4 @@
+import { PagedTable } from "@/components/paged-table";
 import Form from "next/form";
 import { requirePerm } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -51,10 +52,7 @@ export default async function AdminAttendance({ searchParams }: { searchParams: 
         </DateRangeFields>
       </Form>
       <div className="card overflow-x-auto p-0">
-        <table className="table">
-          <thead><tr><th>Ажилтан</th><th>Өдөр</th><th>Ирсэн</th><th>Явсан</th><th>Ажилласан</th><th>Хоцролт</th><th>Илүү</th><th>Байршил</th><th>Сельфи</th><th>Төлөв</th></tr></thead>
-          <tbody>
-            {logs.map((l) => (
+        {logs.length === 0 ? (<p className="py-6 text-center text-sm text-gray-400">Бүртгэл алга</p>) : (<PagedTable head={<tr><th>Ажилтан</th><th>Өдөр</th><th>Ирсэн</th><th>Явсан</th><th>Ажилласан</th><th>Хоцролт</th><th>Илүү</th><th>Байршил</th><th>Сельфи</th><th>Төлөв</th></tr>} rows={logs.map((l) => (
               <tr key={l.id}>
                 <td className="font-medium">{l.employee?.full_name}</td>
                 <td className="text-xs">{fmtDate(l.work_date)}</td>
@@ -93,10 +91,7 @@ export default async function AdminAttendance({ searchParams }: { searchParams: 
                   )}
                 </td>
               </tr>
-            ))}
-            {logs.length === 0 && <tr><td colSpan={10} className="py-8 text-center text-gray-400">Бүртгэл алга</td></tr>}
-          </tbody>
-        </table>
+            ))} />)}
       </div>
     </div>
   );

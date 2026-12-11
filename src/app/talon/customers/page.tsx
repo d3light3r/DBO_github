@@ -1,6 +1,7 @@
 import Form from "next/form";
 import Link from "next/link";
 import { requirePerm } from "@/lib/auth";
+import { PagedTable } from "@/components/paged-table";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { customerLabel, fmtMoney } from "@/lib/talon";
 import { nameKey, registerKey } from "@/lib/customer-import";
@@ -66,10 +67,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
             <button className="btn-ghost">Хайх</button>
           </Form>
           <div className="card overflow-x-auto p-0">
-            <table className="table">
-              <thead><tr><th>Нэр</th><th>Регистр</th><th>Утас</th><th>Талон (зарсан / ашигласан)</th><th>Ашиглаагүй үлдэгдэл</th><th></th></tr></thead>
-              <tbody>
-                {customers.map((c) => {
+            {customers.length === 0 ? (
+              <p className="py-6 text-center text-sm text-gray-400">Харилцагч алга</p>
+            ) : (
+            <PagedTable
+              head={<tr><th>Нэр</th><th>Регистр</th><th>Утас</th><th>Талон (зарсан / ашигласан)</th><th>Ашиглаагүй үлдэгдэл</th><th></th></tr>}
+              rows={customers.map((c) => {
                   const a = agg.get(c.id);
                   return (
                     <tr key={c.id} className={c.is_active ? "" : "opacity-50"}>
@@ -86,9 +89,8 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                     </tr>
                   );
                 })}
-                {customers.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-gray-400">Харилцагч алга</td></tr>}
-              </tbody>
-            </table>
+            />
+            )}
           </div>
         </div>
         <div className="space-y-6">

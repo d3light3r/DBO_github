@@ -1,3 +1,4 @@
+import { PagedTable } from "@/components/paged-table";
 import { requirePerm } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { WEEKDAY_SHORT } from "@/lib/time";
@@ -33,10 +34,7 @@ export default async function SchedulesPage({ searchParams }: { searchParams: Pr
         )}
       </div>
       <div className="card overflow-x-auto p-0">
-        <table className="table">
-          <thead><tr><th>Нэр</th><th>Төрөл</th><th>Цаг</th><th>Хоцролт тооцох</th><th>Ажилтан</th><th></th></tr></thead>
-          <tbody>
-            {schedules.map((s) => (
+        {schedules.length === 0 ? (<p className="py-6 text-center text-sm text-gray-400">Хуваарь нэмээгүй байна</p>) : (<PagedTable head={<tr><th>Нэр</th><th>Төрөл</th><th>Цаг</th><th>Хоцролт тооцох</th><th>Ажилтан</th><th></th></tr>} rows={schedules.map((s) => (
               <tr key={s.id}>
                 <td className="font-medium">{s.name}</td>
                 <td className="text-xs">
@@ -57,10 +55,7 @@ export default async function SchedulesPage({ searchParams }: { searchParams: Pr
                   </div>
                 </td>
               </tr>
-            ))}
-            {schedules.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-gray-400">Хуваарь нэмээгүй байна</td></tr>}
-          </tbody>
-        </table>
+            ))} />)}
       </div>
     </div>
   );

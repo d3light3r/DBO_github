@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PagedTable } from "@/components/paged-table";
 import { Kpi } from "@/app/app/dashboard/kpi";
 import { can } from "@/lib/permissions";
 import { fmtMoney, round2 } from "@/lib/station-calc";
@@ -112,14 +113,16 @@ export async function TalonReport({ emp, stations, f }: { emp: Employee; station
       <div className="grid gap-6 xl:grid-cols-2">
         <section className="card overflow-x-auto p-0">
           <h3 className="px-3 pt-3 font-semibold">Өдөр бүрээр (₮)</h3>
-          <table className="table">
-            <thead>
+          {days.length === 0 ? (
+            <p className="py-6 text-center text-sm text-gray-400">Энэ хугацаанд талон алга</p>
+          ) : (
+            <PagedTable
+              head={
               <tr>
                 <th>Огноо</th>{multi && <th>Станц</th>}<th className="text-right">Бүртгэл</th><th className="text-right">Мэдүүлэг</th><th className="text-right">Зөрүү</th>
               </tr>
-            </thead>
-            <tbody>
-              {days.map(([k, c]) => {
+              }
+              rows={days.map(([k, c]) => {
                 const [date, br] = k.split("|");
                 const d = round2(c.reg - c.dec);
                 return (
@@ -132,9 +135,8 @@ export async function TalonReport({ emp, stations, f }: { emp: Employee; station
                   </tr>
                 );
               })}
-              {days.length === 0 && <tr><td colSpan={multi ? 5 : 4} className="py-6 text-center text-gray-400">Энэ хугацаанд талон алга</td></tr>}
-            </tbody>
-          </table>
+            />
+          )}
         </section>
 
         <section className="card overflow-x-auto p-0">

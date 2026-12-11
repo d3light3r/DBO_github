@@ -1,3 +1,4 @@
+import { PagedTable } from "@/components/paged-table";
 import Form from "next/form";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
@@ -164,15 +165,10 @@ export default async function AanbHistoryPage({ searchParams }: { searchParams: 
       </p>
 
       <section className="card overflow-x-auto p-0">
-        <table className="table text-xs">
-          <thead>
-            <tr>
+        {shown.length === 0 ? (<p className="py-6 text-center text-sm text-gray-400">Илгээсэн мэдээлэл олдсонгүй.</p>) : (<PagedTable className="table text-xs" head={<tr>
               <th>Илгээсэн</th><th>Хэмжсэн</th><th>Станц</th><th>Сав</th><th>Түлш</th>
               <th className="text-right">Литр</th><th className="text-right">Кг</th><th className="text-right">Нягт</th><th>Эх</th><th>Төлөв</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r) => (
+            </tr>} rows={shown.map((r) => (
               <tr key={r.key} className={kindOf(r.status) === "sent" ? "" : "bg-red-50/60"}>
                 <td className="whitespace-nowrap">{r.sent_at ? fmtDateTime(r.sent_at) : "—"}</td>
                 <td className="whitespace-nowrap">{fmtDateTime(r.measured_at)}</td>
@@ -185,10 +181,7 @@ export default async function AanbHistoryPage({ searchParams }: { searchParams: 
                 <td className="text-gray-500">{r.source}</td>
                 <td className={statusCls(r.status)}>{r.status}</td>
               </tr>
-            ))}
-            {shown.length === 0 && <tr><td colSpan={10} className="py-6 text-center text-gray-400">Илгээсэн мэдээлэл олдсонгүй.</td></tr>}
-          </tbody>
-        </table>
+            ))} />)}
       </section>
 
       {pages > 1 && (
