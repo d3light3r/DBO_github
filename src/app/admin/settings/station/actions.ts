@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseCalibration } from "@/lib/measure-calc";
+import { todayUB } from "@/lib/time";
 
 /** ШТС тохиргоо — зөвхөн админ (Удирдлага → Тохиргоо → ШТС тохиргоо) */
 
@@ -68,8 +69,15 @@ export async function changePrice(f: FormData) {
   const id = s(f, "fuel_id");
   const price = num(f, "price");
   if (price == null || price < 0) done(back, "⚠️ Шинэ үнэ буруу");
-  const at = s(f, "effective_at"); // datetime-local, Улаанбаатарын цагаар
-  const when = at ? new Date(`${at.length === 16 ? `${at}:00` : at}+08:00`) : new Date();
+  // Огноо + ЦЦ:ММ (Улаанбаатарын цагаар, 24 цаг). Цаг хоосон бол хадгалах агшин (өнөөдөр) — өмнөх өдөр бол цаг заавал
+  const date = s(f, "effective_date");
+  const time = s(f, "effective_time");
+  let when = new Date();
+  if (time) {
+    const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(time);
+    if (!m) done(back, "⚠️ Цаг буруу (ж: 15:40)");
+    when = new Date(`${date || todayUB()}T${m[1].padStart(2, "0")}:${m[2]}:00+08:00`);
+  } else if (date && date !== todayUB()) done(back, "⚠️ Өмнөх өдрийн огноо сонгосон бол цагийг бичнэ үү (ж: 15:40)");
   if (Number.isNaN(when.getTime())) done(back, "⚠️ Огноо буруу");
   if (when.getTime() > Date.now() + 5 * 60_000) done(back, "⚠️ Ирээдүйн огноогоор өөрчлөх боломжгүй");
   const { data: fuel } = await db.from("fuel_types").select("id, name, price").eq("id", id).eq("organization_id", me.organization_id).maybeSingle();

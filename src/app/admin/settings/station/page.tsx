@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ConfirmButton } from "@/components/confirm-button";
-import { fmtDateTime } from "@/lib/time";
+import { fmtDateTime, todayUB } from "@/lib/time";
 import type { FuelType, Nozzle, Tank } from "@/lib/types";
 import { changePrice, removeNozzle, removeTank, saveContractCustomer, saveFuel, saveNozzle, savePayType, saveTank } from "./actions";
 import { PAY_CALC_LABELS, PAY_KIND_LABELS } from "@/lib/measure-calc";
@@ -11,8 +11,6 @@ type PayRow = { id: string; branch_id: string | null; name: string; kind: string
 type ContractRow = { id: string; branch_id: string | null; name: string; register: string | null; phone: string | null; note: string | null; is_active: boolean };
 type Hist = { id: string; fuel_type_id: string; branch_id: string | null; old_price: number | null; new_price: number; effective_at: string; note: string | null; employee: { full_name: string } | null };
 
-/** datetime-local-ийн утга Улаанбаатарын цагаар */
-const nowUB = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 16);
 
 /** Удирдлага → Тохиргоо → ШТС тохиргоо: бүтээгдэхүүн, үнэ, сав, хошуу, савны таблиц */
 export default async function StationConfigPage({ searchParams }: { searchParams: Promise<{ s?: string; msg?: string }> }) {
@@ -71,7 +69,7 @@ export default async function StationConfigPage({ searchParams }: { searchParams
   const { data: cal } = tanks.length ? await db.from("tank_calibration").select("tank_id").in("tank_id", tanks.map((t) => t.id)) : { data: [] };
   const calCount = new Map<string, number>();
   for (const c of cal ?? []) calCount.set(c.tank_id, (calCount.get(c.tank_id) ?? 0) + 1);
-  const now = nowUB();
+  const today = todayUB();
 
   return (
     <div className="space-y-4">
@@ -133,7 +131,16 @@ export default async function StationConfigPage({ searchParams }: { searchParams
                         <option value="">Бүх ШТС</option>
                       </select>
                       <input name="price" inputMode="decimal" className="input w-28 py-1 text-right" placeholder="Шинэ үнэ" required />
-                      <input name="effective_at" type="datetime-local" defaultValue={now} max={now} className="input w-auto py-1 text-xs" title="Үнэ өөрчлөгдсөн цаг" />
+                      {/* 24 цагийн формат (AM/PM-гүй). Цаг хоосон = хадгалах агшин */}
+                      <input name="effective_date" type="date" defaultValue={today} max={today} className="input w-auto py-1 text-xs" title="Үнэ өөрчлөгдсөн огноо" />
+                      <input
+                        name="effective_time"
+                        inputMode="numeric"
+                        pattern="([01]?[0-9]|2[0-3]):[0-5][0-9]"
+                        placeholder="ЦЦ:ММ (одоо)"
+                        title="Улаанбаатарын цагаар, 24 цагийн формат (ж: 15:40). Хоосон бол хадгалах агшин."
+                        className="input w-28 py-1 text-xs tabular-nums"
+                      />
                       <input name="note" className="input w-40 py-1 text-xs" placeholder="Тайлбар (акт №)" />
                       <ConfirmButton message={`${f.name}: үнийг өөрчлөх үү? «Бүх ШТС» сонгосон бол станц тус бүрийн тусгай үнэ арилна. 0 ₮ бол тухайн салбарт хаагдана.`} className="btn-primary px-3 py-1 text-xs">
                         Хадгалах
