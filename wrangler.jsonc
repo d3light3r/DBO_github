@@ -2,9 +2,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "main": ".open-next/worker.js",
   "name": "dbo-github",
-  // Сайт түр зогссон: deploy хийхэд workers.dev хаяг асахгүй. Асаах бол хоёуланг нь true болгоно.
-  "workers_dev": false,
-  "preview_urls": false,
+  // Сайт асаалттай (workers.dev). Түр зогсоох бол хоёуланг нь false болгоно.
+  "workers_dev": true,
+  "preview_urls": true,
   "keep_vars": true,
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],

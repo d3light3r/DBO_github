@@ -5,6 +5,7 @@ import { useActionState, useEffect, useRef, useState, useTransition } from "reac
 import { addReceipt, closeShift, openShift, saveCloseDraft, type CloseDraft, type StationState } from "./shift-actions";
 import { fmtLiters, fmtMoney, readingSales, round2, shiftTotals, validateSplit, type PriceSplit } from "@/lib/station-calc";
 import { litersAtHeight, type CalPoint } from "@/lib/measure-calc";
+import { fmtTime } from "@/lib/time";
 import { dailyTotals, payCell, payKey, type DailyProduct, type PayChannel } from "@/lib/daily-calc";
 import { autoPayInput, emptySums, MOVE_META, type MoveSums } from "@/lib/fuel-moves";
 
@@ -431,7 +432,8 @@ export function CloseShiftForm({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("mn-MN", { hour: "2-digit", minute: "2-digit" });
+  // Сервер, хөтөч хоёр ижил гаргана (toLocaleTimeString орчноос хамаарч «15:34» / «03:34 PM» болж hydration алдаа гаргадаг)
+  const hhmm = fmtTime;
   const draftBar = (section: number) => (
     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-dashed border-gray-200 pt-2 text-xs">
       {saveMsg?.section === section && <span className={saveMsg.ok ? "text-emerald-600" : "text-brand"}>{saveMsg.text}</span>}
