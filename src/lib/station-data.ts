@@ -78,16 +78,14 @@ export type ChangedFuel = { fuel_type_id: string; old_price: number | null; new_
  */
 export async function loadShiftPriceChanges(orgId: string, branchId: string, shift: { id: string; opened_at: string }) {
   const db = createAdminClient();
-  const [ch, hist] = await Promise.all([
+  const histQ = () =>
+    db.from("fuel_price_history").select("*").eq("organization_id", orgId).gt("effective_at", shift.opened_at).order("effective_at");
+  const [ch, hist0] = await Promise.all([
     db.from("station_price_changes").select("id, nozzle_id, reading, old_price, new_price, created_at").eq("shift_id", shift.id),
-    db
-      .from("fuel_price_history")
-      .select("id, fuel_type_id, branch_id, old_price, new_price, effective_at")
-      .eq("organization_id", orgId)
-      .gt("effective_at", shift.opened_at)
-      .or(`branch_id.is.null,branch_id.eq.${branchId}`)
-      .order("effective_at"),
+    histQ().or(`branch_id.is.null,branch_id.eq.${branchId}`),
   ]);
+  // 0027-оос өмнөх бааз: branch_id багана байхгүй — бүх түүх бүх ШТС-д хамаарна
+  const hist = hist0.error && /branch_id/i.test(hist0.error.message) ? await histQ() : hist0;
   const changes = new Map<string, ShiftPriceChange>(
     (ch.data ?? []).map((c) => [
       c.nozzle_id as string,

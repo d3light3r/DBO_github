@@ -27,7 +27,8 @@ export default async function StationConfigPage({ searchParams }: { searchParams
     db.from("station_fuel_prices").select("branch_id, fuel_type_id, price").eq("organization_id", org),
     db.from("station_tanks").select("branch_id, fuel_type_id").eq("organization_id", org).eq("is_active", true),
     db.from("fuel_price_history")
-      .select("id, fuel_type_id, branch_id, old_price, new_price, effective_at, note, employee:employees(full_name)")
+      // «*» — branch_id багана байхгүй (0027-оос өмнөх) бааз дээр ч түүх харагдана
+      .select("*, employee:employees(full_name)")
       .eq("organization_id", org)
       .order("effective_at", { ascending: false })
       .order("created_at", { ascending: false })

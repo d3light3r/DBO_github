@@ -101,6 +101,7 @@ export async function changePrice(f: FormData) {
     changed_by: me.id,
     note: s(f, "note").slice(0, 200) || null,
   });
+  if (error && /branch_id/i.test(error.message)) done(back, "⚠️ Supabase дээр 0027_price_history_branch.sql migration-ийг ажиллуулна уу (станцын үнийн түүхийн багана дутуу)");
   if (error) done(back, `⚠️ Алдаа: ${error.message}`);
   if (branchId) {
     await db
