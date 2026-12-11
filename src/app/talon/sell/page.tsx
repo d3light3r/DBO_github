@@ -4,19 +4,8 @@ import { customerLabel, fmtMoney, groupRuns } from "@/lib/talon";
 import { addDays, fmtDate, fmtDateTime, todayUB } from "@/lib/time";
 import { sellMinDate } from "@/lib/talon-settings";
 import { SellForm } from "../talon-forms";
+import { loadCustomers } from "@/lib/station-data";
 import { TalonImportForm } from "./talon-import-form";
-
-/** Идэвхтэй бүх харилцагч (Supabase нэг удаад 1000 мөр буцаадаг тул хуудаслаж авна) */
-async function loadCustomers(org: string) {
-  const db = createAdminClient();
-  const all: { id: string; name: string; register: string | null }[] = [];
-  for (let off = 0; off < 20000; off += 1000) {
-    const { data } = await db.from("customers").select("id, name, register").eq("organization_id", org).eq("is_active", true).order("name").range(off, off + 999);
-    all.push(...(data ?? []));
-    if (!data || data.length < 1000) break;
-  }
-  return all;
-}
 
 type Row = { serial: string; sold_date: string; sold_recorded_at: string; customer: { name: string; register: string | null } | null; seller: { full_name: string } | null };
 

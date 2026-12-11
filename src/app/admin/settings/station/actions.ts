@@ -230,6 +230,8 @@ export async function savePayType(f: FormData) {
   if (kind === "count" && !(face > 0)) done(back, "⚠️ «Тоо» төрөлд нэг ширхэгийн үнэ (ж: 50000) бичнэ үү");
   const perProduct = f.get("per_product") === "on";
   if (kind !== "amount" && !perProduct) done(back, "⚠️ Ширхэг, литр төрөл бүтээгдэхүүнээр задрах ёстой (үнээр бодно)");
+  const source = ["contract", "internal"].includes(s(f, "source")) ? s(f, "source") : null;
+  if (source && kind === "count") done(back, "⚠️ «Бүртгэлээс» суваг «Дүн» эсвэл «Литр» төрөлтэй байна");
   const id = s(f, "id");
   const row = {
     name,
@@ -241,8 +243,15 @@ export async function savePayType(f: FormData) {
     sort: Math.trunc(num(f, "sort") ?? 0),
     is_active: id ? f.get("is_active") === "on" : true,
   };
-  const { error } = id
-    ? await db.from("station_pay_types").update(row).eq("id", id).eq("organization_id", me.organization_id)
-    : await db.from("station_pay_types").insert({ ...row, organization_id: me.organization_id });
+  const write = (r: Record<string, unknown>) =>
+    id
+      ? db.from("station_pay_types").update(r).eq("id", id).eq("organization_id", me.organization_id)
+      : db.from("station_pay_types").insert({ ...r, organization_id: me.organization_id });
+  let { error } = await write({ ...row, source });
+  // 0024 migration ажиллаагүй (source багана байхгүй) бол «Бүртгэлээс»-гүйгээр хадгална
+  if (error && /source|schema cache/i.test(error.message)) {
+    ({ error } = await write(row));
+    if (!error && source) done(back, `⚠️ «${name}» хадгалагдлаа, гэхдээ «Бүртгэлээс»-ийг хадгалахын тулд 0024_fuel_moves.sql migration ажиллуулна уу`);
+  }
   done(back, error ? `⚠️ Алдаа: ${error.message}` : `«${name}» хадгалагдлаа`);
 }

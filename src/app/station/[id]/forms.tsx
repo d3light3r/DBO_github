@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { addReceipt, closeShift, openShift, saveCloseDraft, type CloseDraft, type StationState } from "./shift-actions";
 import { fmtLiters, fmtMoney, readingSales, round2, shiftTotals } from "@/lib/station-calc";
 import { litersAtHeight, type CalPoint } from "@/lib/measure-calc";
 import { dailyTotals, payCell, payKey, type DailyProduct, type PayChannel } from "@/lib/daily-calc";
+import { autoPayInput, MOVE_META, type MoveSums } from "@/lib/fuel-moves";
 
 export type NozzleView = { id: string; name: string; fuelId: string; fuelName: string; price: number; tankId: string };
 export type TankView = {
@@ -293,6 +295,15 @@ export function ReceiptForm({ stationId, tanks }: { stationId: string; tanks: Ta
 }
 
 // ---------------- Ээлж хаах ----------------
+/** Бүртгэлээс бөглөгдсөн нүд (гараар өөрчлөхгүй) */
+function AutoCell({ v, liters }: { v?: number; liters: boolean }) {
+  return (
+    <span className="inline-block w-28 rounded-lg border border-dashed border-sky-200 bg-sky-50/60 px-2 py-1 text-right tabular-nums text-sky-900">
+      {v ? (liters ? fmtLiters(v) : fmtMoney(v)) : <span className="text-gray-400">0</span>}
+    </span>
+  );
+}
+
 export function CloseShiftForm({
   stationId,
   shiftId,
@@ -305,8 +316,11 @@ export function CloseShiftForm({
   draftAt,
   staff = [],
   attendants = [],
+  moveSums = { test: {}, internal: {}, contract: {} },
 }: {
   stationId: string;
+  /** Залин (хошуугаар), дотоод хэрэгцээ, гэрээт (бүтээгдэхүүнээр) бүртгэлийн литр */
+  moveSums?: MoveSums;
   /** Нээлттэй ээлжийн id (төхөөрөмж дээрх нөөц хуулбарын түлхүүр) */
   shiftId: string;
   nozzles: NozzleView[];
@@ -428,11 +442,13 @@ export function CloseShiftForm({
     .map((n) => {
       const end = parse(ends[n.id] ?? "");
       const start = starts[n.id];
+      const test = moveSums.test[n.id] ?? 0;
       const bad = end != null && end < start;
-      return { n, start, end, bad, sales: end != null && !bad ? readingSales({ start, end, price: n.price }) : null };
+      const overTest = end != null && !bad && test > round2(end - start);
+      return { n, start, end, bad, overTest, test, sales: end != null && !bad && !overTest ? readingSales({ start, end, price: n.price, test }) : null };
     });
   const totals = shiftTotals(
-    rows.filter((r) => r.sales).map((r) => ({ start: r.start, end: r.end!, price: r.n.price })),
+    rows.filter((r) => r.sales).map((r) => ({ start: r.start, end: r.end!, price: r.n.price, test: r.test })),
     { cash: 0, card: 0, coupon: 0, credit: 0 },
   );
   const allEntered = rows.every((r) => r.sales);
@@ -444,7 +460,13 @@ export function CloseShiftForm({
     prodMap.set(r.n.fuelId, { id: r.n.fuelId, name: r.n.fuelName, price: r.n.price, soldL: (cur?.soldL ?? 0) + l });
   }
   const products = [...prodMap.values()];
-  const payIn = Object.fromEntries(Object.entries(pay).map(([k, x]) => [k, parse(x) ?? NaN]));
+  // Гэрээт / Дотоод хэрэгцээ: бүртгэлээс автоматаар (гараар бичихгүй)
+  const auto = autoPayInput(channels, products, moveSums);
+  const sourceIds = new Set(channels.filter((c) => c.source).map((c) => c.id));
+  const payIn = {
+    ...Object.fromEntries(Object.entries(pay).filter(([k]) => !sourceIds.has(k.split("|")[0])).map(([k, x]) => [k, parse(x) ?? NaN])),
+    ...auto,
+  };
   const pt = dailyTotals(channels, products, payIn, parse(counted));
   const cashDiff = pt.diff == null ? null : round2(-pt.diff); // + илүүдэл / − дутагдал
   const talonEntered = round2(pt.rows.filter((r) => channels.find((c) => c.id === r.payId)?.kind === "count").reduce((a, r) => a + r.amount, 0));
@@ -472,7 +494,7 @@ export function CloseShiftForm({
           <div key={g.tankId} className="space-y-0.5">
             <TankHeader title={g.title} fuel={`${g.fuel} · ${fmtMoney(g.rows[0].n.price)}/л`} />
             <NozzleHead start="Эхлэх" end="Дуусах заалт" />
-            {g.rows.map(({ n, start, bad, sales }) => (
+            {g.rows.map(({ n, start, bad, overTest, test, sales }) => (
               <label key={n.id} className={NOZZLE_ROW}>
                 <span>
                   <b className="font-medium">{nozzleLabel(n.name)}</b>
@@ -486,8 +508,9 @@ export function CloseShiftForm({
                   required
                   className={`input py-1.5 text-right tabular-nums ${bad ? "border-brand" : ""}`}
                 />
-                <span className={`col-span-2 text-right text-xs tabular-nums sm:col-span-1 sm:text-left ${bad ? "text-brand" : "text-gray-500"}`}>
-                  {bad ? "Эхлэхээс бага байна" : sales ? `${fmtLiters(sales.liters)} · ${fmtMoney(sales.amount)}` : ""}
+                <span className={`col-span-2 text-right text-xs tabular-nums sm:col-span-1 sm:text-left ${bad || overTest ? "text-brand" : "text-gray-500"}`}>
+                  {bad ? "Эхлэхээс бага байна" : overTest ? `Залин (${fmtLiters(test)}) гүйлтээс их` : sales ? `${fmtLiters(sales.liters)} · ${fmtMoney(sales.amount)}` : ""}
+                  {test > 0 && !bad && !overTest && <span className="block text-[11px] text-sky-700">🧪 залин −{fmtLiters(test)}</span>}
                 </span>
               </label>
             ))}
@@ -521,9 +544,20 @@ export function CloseShiftForm({
                   <tr key={ch.id} className="odd:bg-gray-50">
                     <td className="py-1 pl-1 pr-3">
                       {ch.name}
+                      {ch.source && (
+                        <Link href={`/station/${stationId}/${MOVE_META[ch.source].path}`} className="ml-1 rounded bg-sky-50 px-1 text-[11px] text-sky-700" title="Бүртгэлээс автоматаар бодогдоно">
+                          бүртгэлээс
+                        </Link>
+                      )}
                       <span className="text-[11px] text-gray-400"> · {ch.kind === "count" ? `ширхэг × ${fmtMoney(ch.face_value)}` : ch.kind === "liters" ? "литр" : "₮"}{ch.calc === "plus" ? " · нэмэх" : ch.calc === "none" ? " · тооцохгүй" : ""}</span>
                     </td>
-                    {ch.per_product ? (
+                    {ch.source ? (
+                      ch.per_product ? (
+                        products.map((p) => <td key={p.id} className="py-1 pr-2 text-right"><AutoCell v={auto[payKey(ch.id, p.id)]} liters={ch.kind === "liters"} /></td>)
+                      ) : (
+                        <td colSpan={Math.max(products.length, 1)} className="py-1 pr-2 text-right"><AutoCell v={auto[payKey(ch.id, null)]} liters={ch.kind === "liters"} /></td>
+                      )
+                    ) : ch.per_product ? (
                       products.map((p) => {
                         const key = payKey(ch.id, p.id);
                         const q = parse(pay[key] ?? "");

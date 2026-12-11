@@ -4,11 +4,11 @@
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 export const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
-export type ReadingInput = { start: number; end: number; price: number };
+export type ReadingInput = { start: number; end: number; price: number; /** залин (л) — саванд буцаж орсон */ test?: number };
 
-/** Нэг хошууны борлуулалт: литр = дуусах − эхлэх, дүн = литр × үнэ */
+/** Нэг хошууны борлуулалт: литр = дуусах − эхлэх − залин, дүн = литр × үнэ */
 export function readingSales(r: ReadingInput): { liters: number; amount: number } {
-  const liters = round3(r.end - r.start);
+  const liters = round3(r.end - r.start - (r.test ?? 0));
   return { liters, amount: round2(liters * r.price) };
 }
 

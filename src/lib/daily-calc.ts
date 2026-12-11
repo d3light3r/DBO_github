@@ -75,6 +75,8 @@ export type PayChannel = {
   face_value: number;
   calc: "minus" | "plus" | "none";
   per_product: boolean;
+  /** Бүртгэлээс автоматаар бөглөгдөх суваг (Гэрээт / Дотоод хэрэгцээ). null = гараар */
+  source?: "contract" | "internal" | null;
 };
 export type DailyProduct = { id: string; name: string; price: number; soldL: number | null };
 

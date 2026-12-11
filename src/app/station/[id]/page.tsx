@@ -6,7 +6,8 @@ import { fmtLiters, fmtMoney } from "@/lib/station-calc";
 import { fmtDateTime } from "@/lib/time";
 import type { FuelReceipt, ShiftReading, StationShift } from "@/lib/types";
 import { CloseShiftForm, OpenShiftForm, ReceiptForm } from "./forms";
-import { loadCalibration, loadPayTypes } from "@/lib/station-data";
+import { loadCalibration, loadPayTypes, loadShiftMoves } from "@/lib/station-data";
+import { sumMoves, type MoveSums } from "@/lib/fuel-moves";
 
 export default async function StationShiftPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -51,13 +52,16 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
   let receipts: FuelReceipt[] = [];
   let openerName = "";
   let talonAmount = 0;
+  let moveSums: MoveSums = { test: {}, internal: {}, contract: {} };
   if (open) {
-    const [{ data: rs }, { data: rc }, { data: opener }, { data: tl }] = await Promise.all([
+    const [{ data: rs }, { data: rc }, { data: opener }, { data: tl }, mv] = await Promise.all([
       db.from("shift_readings").select("*").eq("shift_id", open.id),
       db.from("fuel_receipts").select("*").eq("shift_id", open.id).order("received_at"),
       db.from("employees").select("full_name").eq("id", open.opened_by).maybeSingle(),
       db.rpc("talon_station_totals", { p_unit: station.id, p_shift: open.id }).maybeSingle<{ shift_amount: number }>(),
+      loadShiftMoves(open.id),
     ]);
+    moveSums = sumMoves(mv.rows);
     talonAmount = Number(tl?.shift_amount ?? 0);
     starts = Object.fromEntries(((rs ?? []) as ShiftReading[]).map((r) => [r.nozzle_id, Number(r.start_reading)]));
     receipts = (rc ?? []) as FuelReceipt[];
@@ -109,7 +113,7 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
               </ul>
             )}
           </section>
-          <CloseShiftForm stationId={station.id} shiftId={open.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} draft={open.close_draft ?? null} draftAt={open.close_draft_at ?? null} staff={staff} attendants={open.attendant_ids ?? []} />
+          <CloseShiftForm stationId={station.id} shiftId={open.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} draft={open.close_draft ?? null} draftAt={open.close_draft_at ?? null} staff={staff} attendants={open.attendant_ids ?? []} moveSums={moveSums} />
         </>
       ) : (
         <OpenShiftForm stationId={station.id} nozzles={nozzleViews} tanks={tankViews} staff={staff} defaultAttendants={[emp.id]} lastEnd={lastEnd} handoverExpected={Number(lastClosed?.handover_cash ?? 0)} />

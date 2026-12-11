@@ -13,6 +13,8 @@ type Reading = {
   price: number | null;
   liters: number | null;
   amount: number | null;
+  /** залин (0024-өөс хойш) */
+  test_liters?: number | null;
   nozzle: { name: string; tank: { name: string; fuel: { name: string } | null } | null } | null;
 };
 type PayLine = { pay_name: string; product: string | null; qty: number; amount: number; calc: string; kind: string };
@@ -37,7 +39,7 @@ export default async function ShiftDetail({
   if (!s) notFound();
 
   const [{ data: rd }, { data: ms }, { data: rc }, { data: emps }, { data: sp }] = await Promise.all([
-    db.from("shift_readings").select("id, start_reading, end_reading, price, liters, amount, nozzle:station_nozzles(name, tank:station_tanks(name, fuel:fuel_types(name)))").eq("shift_id", id),
+    db.from("shift_readings").select("*, nozzle:station_nozzles(name, tank:station_tanks(name, fuel:fuel_types(name)))").eq("shift_id", id),
     db.from("tank_measurements").select("id, liters, book_liters, tank:station_tanks(name, fuel:fuel_types(name))").eq("shift_id", id),
     db.from("fuel_receipts").select("*").eq("shift_id", id).order("received_at"),
     db.from("employees").select("id, full_name").eq("organization_id", me.organization_id),
@@ -53,6 +55,7 @@ export default async function ShiftDetail({
     byChannel.set(l.pay_name, g);
   }
   const readings = ((rd ?? []) as unknown as Reading[]).sort((a, b) => (a.nozzle?.name ?? "").localeCompare(b.nozzle?.name ?? ""));
+  const hasTest = readings.some((r) => Number(r.test_liters ?? 0) > 0);
   const measures = (ms ?? []) as unknown as Measure[];
   const receipts = (rc ?? []) as FuelReceipt[];
   const name = (eid: string | null) => (emps ?? []).find((e) => e.id === eid)?.full_name ?? "";
@@ -75,13 +78,14 @@ export default async function ShiftDetail({
       <section className="card overflow-x-auto p-0">
         <h2 className="px-3 pt-3 font-semibold">Тоолуур</h2>
         <table className="table">
-          <thead><tr><th>Хошуу</th><th className="text-right">Эхлэх</th><th className="text-right">Дуусах</th><th className="text-right">Литр</th><th className="text-right">Үнэ</th><th className="text-right">Дүн</th></tr></thead>
+          <thead><tr><th>Хошуу</th><th className="text-right">Эхлэх</th><th className="text-right">Дуусах</th>{hasTest && <th className="text-right">Залин</th>}<th className="text-right">Литр</th><th className="text-right">Үнэ</th><th className="text-right">Дүн</th></tr></thead>
           <tbody>
             {readings.map((r) => (
               <tr key={r.id}>
                 <td>{r.nozzle?.name} <span className="text-xs text-gray-400">· {r.nozzle?.tank?.fuel?.name}</span></td>
                 <td className="text-right tabular-nums">{Number(r.start_reading)}</td>
                 <td className="text-right tabular-nums">{r.end_reading ?? "—"}</td>
+                {hasTest && <td className="text-right tabular-nums text-sky-700">{Number(r.test_liters ?? 0) > 0 ? `−${fmtLiters(Number(r.test_liters))}` : ""}</td>}
                 <td className="text-right tabular-nums">{fmtLiters(r.liters)}</td>
                 <td className="text-right tabular-nums">{fmtMoney(r.price)}</td>
                 <td className="text-right tabular-nums">{fmtMoney(r.amount)}</td>

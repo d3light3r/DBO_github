@@ -3,7 +3,7 @@ import { requireStationPage, stationContext } from "@/lib/station-access";
 import { AppShell } from "@/components/app-shell";
 import type { NavItem } from "@/components/side-nav";
 
-/** Нэг станцын цэс: Ээлж, ээлжийн тайлан, талон бүртгэх / шүүх, талоны тайлан (сав, хошуу, ажилтны тохиргоо → Удирдлага). Савны хэмжилтийг ээлж хаахад бичиж ААНБ руу илгээнэ */
+/** Нэг станцын цэс: Ээлж, ээлжийн тайлан, залин, дотоод хэрэгцээ, гэрээт борлуулалт, талон бүртгэх / шүүх, талоны тайлан (сав, хошуу, ажилтны тохиргоо → Удирдлага). Савны хэмжилтийг ээлж хаахад бичиж ААНБ руу илгээнэ */
 export default async function StationLayout({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { emp, station } = await requireStationPage(id);
@@ -13,6 +13,9 @@ export default async function StationLayout({ children, params }: { children: Re
   const all: [boolean, NavItem][] = [
     [true, { href: base, label: "Ээлж", icon: "clock", exact: true }],
     [true, { href: `${base}/report`, label: "Ээлжийн тайлан", icon: "report", also: [`${base}/shift`] }],
+    [true, { href: `${base}/zalin`, label: "Залин", icon: "check" }],
+    [true, { href: `${base}/internal`, label: "Дотоод хэрэгцээ", icon: "fuel" }],
+    [true, { href: `${base}/contract`, label: "Гэрээт борлуулалт", icon: "users" }],
     [entry, { href: `${base}/talons`, label: "Ашигласан талон бүртгэх", icon: "ticket", exact: true }],
     [can(emp, "station.talon.search"), { href: `${base}/talons/search`, label: "Талон шүүх", icon: "search" }],
     [can(emp, "station.talon.search"), { href: `${base}/talons/report`, label: "Талоны тайлан", icon: "ticket" }],

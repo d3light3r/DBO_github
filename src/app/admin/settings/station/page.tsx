@@ -7,7 +7,7 @@ import type { FuelType, Nozzle, Tank } from "@/lib/types";
 import { changePrice, removeNozzle, removeTank, saveFuel, saveNozzle, savePayType, saveTank } from "./actions";
 import { PAY_CALC_LABELS, PAY_KIND_LABELS } from "@/lib/measure-calc";
 
-type PayRow = { id: string; branch_id: string | null; name: string; kind: string; face_value: number; calc: string; per_product: boolean; sort: number; is_active: boolean };
+type PayRow = { id: string; branch_id: string | null; name: string; kind: string; face_value: number; calc: string; per_product: boolean; sort: number; is_active: boolean; source?: string | null };
 type Hist = { id: string; fuel_type_id: string; branch_id: string | null; old_price: number | null; new_price: number; effective_at: string; note: string | null; employee: { full_name: string } | null };
 
 /** datetime-local-ийн утга Улаанбаатарын цагаар */
@@ -336,6 +336,7 @@ export default async function StationConfigPage({ searchParams }: { searchParams
             <p className="text-xs text-gray-500">
               Ээлж хаахад бүтээгдэхүүн тус бүрээр бөглөнө. <b>Дүн</b> = ₮ (Qpay, карт, мобайл), <b>Тоо</b> = ширхэг × нэрлэсэн үнэ (талон),
               <b> Литр</b> = литр × үнэ (гэрээт, дотоод). Бэлэн = борлуулалт − «Хасах» + «Нэмэх». «Бүтээгдэхүүнээр» тэмдэглээгүй бол нэг нүд (ж: тосны борлуулалт).
+              <b> Бүртгэлээс</b> сонгосон суваг ээлж хаахад «Гэрээт борлуулалт» / «Дотоод хэрэгцээ» цэсний бүртгэлээс автоматаар бөглөгдөнө.
             </p>
             <div className="overflow-x-auto">
               <table className="text-sm">
@@ -348,6 +349,7 @@ export default async function StationConfigPage({ searchParams }: { searchParams
                     <th className="pb-1 pr-2 font-normal">Нэг ширхэг ₮</th>
                     <th className="pb-1 pr-2 font-normal">Тооцоо</th>
                     <th className="pb-1 pr-2 font-normal">Бүтээгдэхүүнээр</th>
+                    <th className="pb-1 pr-2 font-normal">Бүртгэлээс</th>
                     <th colSpan={2} />
                   </tr>
                 </thead>
@@ -382,6 +384,13 @@ export default async function StationConfigPage({ searchParams }: { searchParams
                           </select>
                         </td>
                         <td className="pr-2 text-center"><input form={fid} type="checkbox" name="per_product" defaultChecked={p ? p.per_product : true} className="accent-brand" /></td>
+                        <td className="pr-2">
+                          <select form={fid} name="source" defaultValue={p?.source ?? ""} className="input w-36 py-1">
+                            <option value="">— гараар —</option>
+                            <option value="contract">Гэрээт борлуулалт</option>
+                            <option value="internal">Дотоод хэрэгцээ</option>
+                          </select>
+                        </td>
                         <td className="pr-2">
                           {p && <label className="flex items-center gap-1 text-xs"><input form={fid} type="checkbox" name="is_active" defaultChecked={p.is_active} className="accent-brand" />Идэвхтэй</label>}
                         </td>
