@@ -54,14 +54,14 @@ export type MeasureLine = {
   tank: { name: string; fuel: { name: string } | null } | null;
 };
 
-/** Ээлжийн тайлан: хаагдсан ээлж, нээлттэй ээлж, төлбөрийн задаргаа, савны хэмжилт */
+/** Ээлжийн тайлан (ээлж НЭЭСЭН өдрөөр шүүнэ): хаагдсан ээлж, нээлттэй ээлж, төлбөрийн задаргаа, савны хэмжилт */
 export async function loadShiftControl(orgId: string, f: ControlFilter) {
   const db = createAdminClient();
   const [fromTs, toTs] = tsRange(f.from, f.to);
   const none = ["00000000-0000-0000-0000-000000000000"];
   const ids = f.ids.length ? f.ids : none;
   const [{ data: sh }, { data: openSh }, { data: emps }] = await Promise.all([
-    db.from("station_shifts").select("*").in("branch_id", ids).eq("status", "closed").gte("closed_at", fromTs).lt("closed_at", toTs).order("closed_at", { ascending: false }).limit(3000),
+    db.from("station_shifts").select("*").in("branch_id", ids).eq("status", "closed").gte("opened_at", fromTs).lt("opened_at", toTs).order("opened_at", { ascending: false }).limit(3000),
     db.from("station_shifts").select("*").in("branch_id", ids).eq("status", "open").order("opened_at"),
     db.from("employees").select("id, full_name").eq("organization_id", orgId),
   ]);
@@ -129,19 +129,19 @@ export async function loadTalonControl(orgId: string, f: ControlFilter) {
   const [fromTs, toTs] = tsRange(f.from, f.to);
   const { data: sh } = await db
     .from("station_shifts")
-    .select("id, branch_id, closed_at")
+    .select("id, branch_id, opened_at")
     .in("branch_id", ids)
     .eq("status", "closed")
-    .gte("closed_at", fromTs)
-    .lt("closed_at", toTs)
+    .gte("opened_at", fromTs)
+    .lt("opened_at", toTs)
     .limit(3000);
-  const shiftRows = (sh ?? []) as { id: string; branch_id: string; closed_at: string }[];
-  const closedAt = new Map(shiftRows.map((s) => [s.id, s.closed_at]));
+  const shiftRows = (sh ?? []) as { id: string; branch_id: string; opened_at: string }[];
+  const openedAt = new Map(shiftRows.map((s) => [s.id, s.opened_at]));
   // Ээлж хаахад «Тоо» төрлийн (талон) сувгаар мэдүүлсэн
   const declared = await inChunks<PayLine>(shiftRows.map((s) => s.id), (part) =>
     db.from("shift_pays").select("shift_id, branch_id, pay_type_id, pay_name, kind, calc, qty, amount, liters").in("shift_id", part).eq("kind", "count"),
   );
-  return { talons, declared: declared.map((d) => ({ ...d, date: ubDate(closedAt.get(d.shift_id) ?? "") })) };
+  return { talons, declared: declared.map((d) => ({ ...d, date: ubDate(openedAt.get(d.shift_id) ?? "") })) };
 }
 
 /** Мэдүүлсэн талоны нэрлэсэн үнэ: дүн ÷ ширхэг */

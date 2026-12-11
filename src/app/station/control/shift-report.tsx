@@ -62,7 +62,7 @@ export async function ShiftReport({ emp, stations, f }: { emp: Employee; station
   // ---- Анхааруулга ----
   const now = nowMs();
   const longOpen = openShifts.filter((o) => hoursOpen(o.opened_at, now) >= OPEN_ALERT_HOURS);
-  const noShiftOnLastDay = shown.filter((st) => st.is_active && !shifts.some((s) => s.branch_id === st.id && ubDate(s.closed_at!) === f.to) && !openShifts.some((o) => o.branch_id === st.id));
+  const noShiftOnLastDay = shown.filter((st) => st.is_active && !shifts.some((s) => s.branch_id === st.id && ubDate(s.opened_at) === f.to) && !openShifts.some((o) => o.branch_id === st.id));
 
   // ---- Төлбөрийн суваг ----
   const channels = new Map<string, { kind: string; qty: number; amount: number; byStation: Map<string, number> }>();
