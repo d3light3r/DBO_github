@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
@@ -69,10 +70,10 @@ export default async function AppPermissions({
             <Link href="/admin/settings/employees" className="text-brand underline">Ажилтнаар</Link> таб.
           </p>
         </div>
-        <form className="flex gap-2">
+        <Form action="" className="flex gap-2">
           <input name="q" defaultValue={q} className="input max-w-xs" placeholder="Ажилтны нэр, кодоор хайх" />
           <button className="btn-ghost">Хайх</button>
-        </form>
+        </Form>
       </div>
 
       {(!migrated || err === "migration") && (

@@ -1,3 +1,4 @@
+import Form from "next/form";
 import { requirePerm } from "@/lib/auth";
 import { buildReport, reportRange } from "@/lib/report";
 import { fmtMinutes, todayUB } from "@/lib/time";
@@ -16,11 +17,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         <h1 className="text-2xl font-bold">Ирцийн тайлан</h1>
         <a href={`/app/reports/export?${qs}`} className="btn-ghost">⬇ Excel татах</a>
       </div>
-      <form className="card">
+      <Form action="" className="card">
         <DateRangeFields from={from} to={to} today={todayUB()}>
           <button className="btn-primary">Харах</button>
         </DateRangeFields>
-      </form>
+      </Form>
       <div className="card overflow-x-auto p-0">
         <table className="table">
           <thead>

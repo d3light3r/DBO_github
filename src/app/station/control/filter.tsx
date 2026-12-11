@@ -1,3 +1,4 @@
+import Form from "next/form";
 import { DateRangeFields } from "@/components/date-range-fields";
 import { RememberRange } from "@/components/remember-range";
 import { todayUB } from "@/lib/time";
@@ -23,7 +24,7 @@ export function ControlFilterBar({
       <h2 className="text-lg font-bold">{title}</h2>
       {extra}
     </div>
-    <form className="card">
+    <Form action="" className="card">
       <DateRangeFields from={f.from} to={f.to} today={today}>
         {stations.length > 1 && (
           <div>
@@ -36,7 +37,7 @@ export function ControlFilterBar({
         )}
         <button className="btn-primary">Харах</button>
       </DateRangeFields>
-    </form>
+    </Form>
     {f.notice && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{f.notice}</p>}
     </>
   );

@@ -1,3 +1,4 @@
+import Form from "next/form";
 import { requirePerm } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fmtDateTime } from "@/lib/time";
@@ -44,10 +45,10 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
             <input type="hidden" name="value" value="off" />
             <ConfirmButton message="Бүх ажилтны утасны бүртгэлийг түр цуцлах уу?" className="btn-ghost px-3 py-1 text-xs">Бүгдийг түр цуцлах</ConfirmButton>
           </form>
-          <form className="ml-auto flex gap-2">
+          <Form action="" className="ml-auto flex gap-2">
             <input name="q" defaultValue={q} className="input py-1" placeholder="Нэр, кодоор хайх" />
             <button className="btn-ghost px-3 py-1 text-xs">Хайх</button>
-          </form>
+          </Form>
         </div>
         {pendingCount > 0 && <p className="font-semibold text-brand">📱 {pendingCount} батлах хүсэлт байна (дээд талд).</p>}
       </div>

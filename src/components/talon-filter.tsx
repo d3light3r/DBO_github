@@ -1,5 +1,6 @@
 "use client";
 
+import Form from "next/form";
 import { useEffect, useState, type ReactNode } from "react";
 import { fmtMoney, FORM_PREFIXES, talonAmount } from "@/lib/talon";
 import { quickRanges } from "@/components/date-range-fields";
@@ -19,6 +20,13 @@ type Props = {
 export function TalonFilter(p: Props) {
   const [from, setFrom] = useState(p.from);
   const [to, setTo] = useState(p.to);
+  // Маягт хуудсыг дахин ачаалахгүй (next/form) тул серверээс шинэ огноо ирвэл түүнийг авна
+  const [seen, setSeen] = useState(`${p.from}_${p.to}`);
+  if (seen !== `${p.from}_${p.to}`) {
+    setSeen(`${p.from}_${p.to}`);
+    setFrom(p.from);
+    setTo(p.to);
+  }
   // Хурдан сонголт нь огнооноос шууд гарна: өөр өдөр сонговол сонголт арилна
   const ranges = quickRanges(p.today);
   const quick = ranges.find((r) => r.from === from && r.to === to)?.key ?? "";
@@ -46,7 +54,7 @@ export function TalonFilter(p: Props) {
   });
 
   return (
-    <form className="space-y-2" autoComplete="off">
+    <Form action="" className="space-y-2" autoComplete="off">
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {ranges.map((o) => (
           <label key={o.key} className="flex cursor-pointer items-center gap-1.5">
@@ -95,7 +103,7 @@ export function TalonFilter(p: Props) {
           <button className="btn-primary w-full">Шүүх</button>
         </div>
       </div>
-    </form>
+    </Form>
   );
 }
 

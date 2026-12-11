@@ -1,3 +1,5 @@
+import Form from "next/form";
+import Link from "next/link";
 import { requirePerm } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { customerLabel, fmtMoney } from "@/lib/talon";
@@ -59,10 +61,10 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       {mergedCnt > 0 && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{mergedCnt} харилцагчийг нэгтгэж, {movedCnt} талоныг шилжүүллээ.</p>}
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <div className="space-y-3">
-          <form className="flex gap-2">
+          <Form action="" className="flex gap-2">
             <input name="q" defaultValue={q} className="input max-w-sm" placeholder="Нэр, регистр, утсаар хайх" />
             <button className="btn-ghost">Хайх</button>
-          </form>
+          </Form>
           <div className="card overflow-x-auto p-0">
             <table className="table">
               <thead><tr><th>Нэр</th><th>Регистр</th><th>Утас</th><th>Талон (зарсан / ашигласан)</th><th>Ашиглаагүй үлдэгдэл</th><th></th></tr></thead>
@@ -76,7 +78,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                       <td>{c.phone ?? "—"}</td>
                       <td>
                         {a ? (
-                          <a className="text-brand underline" href={`/talon?customer=${c.id}`}>{a.sold_cnt} / {a.redeemed_cnt}</a>
+                          <Link className="text-brand underline" href={`/talon?customer=${c.id}`}>{a.sold_cnt} / {a.redeemed_cnt}</Link>
                         ) : "—"}
                       </td>
                       <td>{a ? fmtMoney(Number(a.outstanding_amount)) : "—"}</td>

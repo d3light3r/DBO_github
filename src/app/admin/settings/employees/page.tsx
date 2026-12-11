@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { APPS, assignedStations, hasApp, permsOf } from "@/lib/permissions";
@@ -54,11 +55,11 @@ export default async function EmployeePermissions({
   return (
     <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
       <aside className="card space-y-3 p-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto">
-        <form className="flex gap-2">
+        <Form action="" className="flex gap-2">
           {empId && <input type="hidden" name="emp" value={empId} />}
           <input name="q" defaultValue={q} className="input" placeholder="Нэр, кодоор хайх" />
           <button className="btn-ghost px-3">Хайх</button>
-        </form>
+        </Form>
         <ul className="space-y-1">
           {emps.map((e) => {
             const apps = APPS.filter((a) => e.role === "admin" || hasApp(e, a.key)).map((a) => SHORT[a.key]);

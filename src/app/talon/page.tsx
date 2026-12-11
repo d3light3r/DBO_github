@@ -1,3 +1,5 @@
+import Form from "next/form";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireTalonApp } from "@/lib/auth";
 import { can, talonHome } from "@/lib/permissions";
@@ -88,7 +90,7 @@ export default async function TalonsAdmin({ searchParams }: { searchParams: Prom
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold">Талоны бүртгэл</h1>
         <div className="flex gap-2">
-          <a href="/talon/sell" className="btn-primary">+ Талон зарах</a>
+          <Link href="/talon/sell" className="btn-primary">+ Талон зарах</Link>
           <a href={exportHref} className="btn-ghost">⬇ Excel</a>
         </div>
       </div>
@@ -173,7 +175,7 @@ export default async function TalonsAdmin({ searchParams }: { searchParams: Prom
       </div>
 
       <div className="min-w-0 space-y-3">
-          <form className="card grid grid-cols-2 gap-2 md:grid-cols-4">
+          <Form action="" className="card grid grid-cols-2 gap-2 md:grid-cols-4">
             <DateRangeFields
               from={f.from}
               to={f.to}
@@ -223,10 +225,10 @@ export default async function TalonsAdmin({ searchParams }: { searchParams: Prom
             <div><label className="label">Сериал</label><input name="serial" defaultValue={f.serial} className="input font-mono uppercase" placeholder="AB00012" /></div>
             <div className="col-span-2 flex gap-2 md:col-span-4">
               <button className="btn-primary">Шүүх</button>
-              <a href="/talon" className="btn-ghost">Цэвэрлэх</a>
+              <Link href="/talon" className="btn-ghost">Цэвэрлэх</Link>
               <span className="ml-auto self-center text-xs text-gray-500">{total} талон</span>
             </div>
-          </form>
+          </Form>
 
           <div className="card overflow-x-auto p-0">
             <table className="table">

@@ -53,6 +53,13 @@ export function DateRangeFields({
 }) {
   const [from, setFrom] = useState(from0);
   const [to, setTo] = useState(to0);
+  // Маягт хуудсыг дахин ачаалахгүй (next/form) тул серверээс шинэ огноо ирвэл түүнийг авна
+  const [seen, setSeen] = useState(`${from0}_${to0}`);
+  if (seen !== `${from0}_${to0}`) {
+    setSeen(`${from0}_${to0}`);
+    setFrom(from0);
+    setTo(to0);
+  }
   const ranges = quickRanges(today);
   const quick = ranges.find((r) => r.from === from && r.to === to)?.key ?? "";
 

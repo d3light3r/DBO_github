@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -130,7 +131,7 @@ export default async function AanbHistoryPage({ searchParams }: { searchParams: 
         <Link href="/admin/settings/aanb" className="btn-ghost text-sm">← ААНБ илгээлт</Link>
       </div>
 
-      <form className="card">
+      <Form action="" className="card">
         <DateRangeFields from={from} to={to} today={todayUB()} fromLabel="Хэмжсэн: эхлэх">
         <div>
           <label className="label">Станц</label>
@@ -151,7 +152,7 @@ export default async function AanbHistoryPage({ searchParams }: { searchParams: 
         </div>
         <button className="btn-primary">Хайх</button>
         </DateRangeFields>
-      </form>
+      </Form>
 
       {notice && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{notice}</p>}
       {dbError && <p className="rounded-lg bg-brand-soft px-3 py-2 text-sm text-brand">{/aanb_status/.test(dbError) ? "supabase/migrations/0022_tank_measure_aanb.sql-ийг ажиллуулна уу." : dbError}</p>}

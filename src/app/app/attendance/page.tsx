@@ -1,3 +1,4 @@
+import Form from "next/form";
 import { requirePerm } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addDays, fmtDate, fmtMinutes, fmtTime, todayUB } from "@/lib/time";
@@ -41,14 +42,14 @@ export default async function AdminAttendance({ searchParams }: { searchParams: 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Ирцийн бүртгэл</h1>
-      <form className="card">
+      <Form action="" className="card">
         <DateRangeFields from={from} to={to} today={today}>
           <button className="btn-primary">Харах</button>
           <a href="?trips=1" className={`btn ${tripsOnly ? "bg-brand text-white" : "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"}`}>
             Батлах шаардлагатай томилолт
           </a>
         </DateRangeFields>
-      </form>
+      </Form>
       <div className="card overflow-x-auto p-0">
         <table className="table">
           <thead><tr><th>Ажилтан</th><th>Өдөр</th><th>Ирсэн</th><th>Явсан</th><th>Ажилласан</th><th>Хоцролт</th><th>Илүү</th><th>Байршил</th><th>Сельфи</th><th>Төлөв</th></tr></thead>

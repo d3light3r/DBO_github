@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { requirePerm } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -32,10 +33,10 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Ажилтан <span className="text-base font-normal text-gray-400">({all.filter((e) => e.is_active).length} идэвхтэй)</span></h1>
         <div className="flex flex-wrap items-center gap-2">
-          <form className="flex gap-2">
+          <Form action="" className="flex gap-2">
             {filter && <input type="hidden" name="filter" value={filter} />}
             <input name="q" defaultValue={q} className="input py-1.5" placeholder="Нэр, утас, кодоор хайх" />
-          </form>
+          </Form>
           <Modal label={<><Icon name="plus" /> Ажилтан нэмэх</>} title="Шинэ ажилтан">
             <EmployeeForm {...opts} />
           </Modal>
