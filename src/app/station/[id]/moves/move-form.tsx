@@ -57,7 +57,8 @@ function Fields({ kind, nozzles, customers }: { kind: MoveKind; nozzles: MoveNoz
         <div className="grid gap-2 sm:grid-cols-2">
           <div>
             <label className="label">Тоолуурын заасан литр <span className="font-normal text-gray-400">(заавал биш)</span></label>
-            <input name="meter_liters" inputMode="decimal" placeholder="Милл дараа − өмнө" className="input text-right tabular-nums" />
+            <input name="meter_liters" inputMode="decimal" placeholder="0" className="input text-right tabular-nums" />
+            <p className="mt-0.5 text-[11px] text-gray-400">Түгээгүүрийн дэлгэц дээр гарсан литр</p>
           </div>
           <div>
             <label className="label">Мерникийн дугаар <span className="font-normal text-gray-400">(заавал биш)</span></label>
