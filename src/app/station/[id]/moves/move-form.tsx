@@ -134,11 +134,11 @@ function Fields({ kind, nozzles, customers, employees }: { kind: MoveKind; nozzl
 
       <div className="grid gap-2 sm:grid-cols-2">
         <div>
-          <label className="label">Машины дугаар</label>
+          <label className="label">Машины дугаар <span className="font-normal text-gray-400">(заавал биш)</span></label>
           <input name="plate" className="input uppercase" placeholder="1234УБА" />
         </div>
         <div>
-          <label className="label">Жолооч</label>
+          <label className="label">Жолооч <span className="font-normal text-gray-400">(заавал биш)</span></label>
           <input name="driver" className="input" />
         </div>
       </div>
