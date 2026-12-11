@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { fmtMoney, FORM_PREFIXES, talonAmount } from "@/lib/talon";
+import { quickRanges } from "@/components/date-range-fields";
 
 type Props = {
   type: string;
@@ -14,28 +15,6 @@ type Props = {
   stations?: { id: string; name: string }[];
   branch?: string;
 };
-
-const d = (s: string, n: number) => {
-  const x = new Date(`${s}T00:00:00Z`);
-  x.setUTCDate(x.getUTCDate() + n);
-  return x.toISOString().slice(0, 10);
-};
-
-/** Хурдан сонголтууд: өнөөдрөөс тооцно (7 хоног = Даваа–Ням) */
-export function quickRanges(today: string) {
-  const wd = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7; // Даваа = 0
-  const monday = d(today, -wd);
-  const monthStart = `${today.slice(0, 8)}01`;
-  const prevEnd = d(monthStart, -1);
-  return [
-    { key: "today", label: "Өнөөдөр", from: today, to: today },
-    { key: "yesterday", label: "Өчигдөр", from: d(today, -1), to: d(today, -1) },
-    { key: "week", label: "Энэ 7 хоног", from: monday, to: today },
-    { key: "lastweek", label: "Өнгөрсөн 7 хоног", from: d(monday, -7), to: d(monday, -1) },
-    { key: "month", label: "Энэ сар", from: monthStart, to: today },
-    { key: "lastmonth", label: "Өмнөх сар", from: `${prevEnd.slice(0, 8)}01`, to: prevEnd },
-  ];
-}
 
 export function TalonFilter(p: Props) {
   const [from, setFrom] = useState(p.from);

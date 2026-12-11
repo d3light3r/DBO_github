@@ -334,7 +334,7 @@ export default async function StationConfigPage({ searchParams }: { searchParams
           <section className="card space-y-2">
             <h2 className="font-semibold">💳 {station.name} · Төлбөрийн суваг</h2>
             <p className="text-xs text-gray-500">
-              Өдрийн тайланд бүтээгдэхүүн тус бүрээр бөглөнө. <b>Дүн</b> = ₮ (Qpay, карт, мобайл), <b>Тоо</b> = ширхэг × нэрлэсэн үнэ (талон),
+              Ээлж хаахад бүтээгдэхүүн тус бүрээр бөглөнө. <b>Дүн</b> = ₮ (Qpay, карт, мобайл), <b>Тоо</b> = ширхэг × нэрлэсэн үнэ (талон),
               <b> Литр</b> = литр × үнэ (гэрээт, дотоод). Бэлэн = борлуулалт − «Хасах» + «Нэмэх». «Бүтээгдэхүүнээр» тэмдэглээгүй бол нэг нүд (ж: тосны борлуулалт).
             </p>
             <div className="overflow-x-auto">

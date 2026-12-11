@@ -10,6 +10,7 @@ export default async function TalonAppLayout({ children }: { children: React.Rea
   const all: [boolean, NavItem][] = [
     [p.has("talon.list"), { href: "/talon", label: "Бүртгэл", icon: "list", exact: true }],
     [p.has("talon.search"), { href: "/talon/search", label: "Талон шүүх", icon: "search" }],
+    [p.has("talon.search"), { href: "/talon/report", label: "Талоны тайлан", icon: "report" }],
     [p.has("talon.sell"), { href: "/talon/sell", label: "Зарах", icon: "cash" }],
     [p.has("talon.customers"), { href: "/talon/customers", label: "Харилцагч", icon: "building" }],
     [p.has("talon.backdate"), { href: "/talon/backdate", label: "Нөхөж оруулах", icon: "calendar" }],

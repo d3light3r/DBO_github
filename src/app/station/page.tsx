@@ -27,15 +27,8 @@ export default async function StationHome() {
     db.from("station_shifts").select("*").in("branch_id", ids.length ? ids : [""]).eq("status", "open"),
     db.from("station_shifts").select("branch_id, sales_amount").in("branch_id", ids.length ? ids : [""]).eq("status", "closed").gte("closed_at", `${today}T00:00:00+08:00`),
   ]);
-  const nav: NavItem[] = [
-    { href: "/station", label: "Станцууд", icon: "fuel", exact: true },
-    ...(isStaffAdmin || stations.length > 1
-      ? ([
-          { href: "/station/control", label: "Ээлжийн тайлан", icon: "chart", exact: true },
-          { href: "/station/control/talons", label: "Талоны тайлан", icon: "ticket" },
-        ] satisfies NavItem[])
-      : []),
-  ];
+  // Ээлжийн / талоны тайлан станцын цэс дотор (станц сонгоод «Бүх станц»)
+  const nav: NavItem[] = [{ href: "/station", label: "Станцууд", icon: "fuel", exact: true }];
   const names = new Map((staff ?? []).map((e) => [e.id, e.full_name as string]));
 
   return (

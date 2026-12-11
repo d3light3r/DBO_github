@@ -2,7 +2,8 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { density, tankNo } from "@/lib/measure-calc";
-import { addDays, fmtDate, fmtDateTime, stationRange } from "@/lib/time";
+import { addDays, fmtDate, fmtDateTime, stationRange, todayUB } from "@/lib/time";
+import { DateRangeFields } from "@/components/date-range-fields";
 
 type Row = {
   key: string;
@@ -129,9 +130,8 @@ export default async function AanbHistoryPage({ searchParams }: { searchParams: 
         <Link href="/admin/settings/aanb" className="btn-ghost text-sm">← ААНБ илгээлт</Link>
       </div>
 
-      <form className="card flex flex-wrap items-end gap-2">
-        <div><label className="label">Хэмжсэн: эхлэх</label><input type="date" name="from" defaultValue={from} className="input" /></div>
-        <div><label className="label">Дуусах</label><input type="date" name="to" defaultValue={to} className="input" /></div>
+      <form className="card">
+        <DateRangeFields from={from} to={to} today={todayUB()} fromLabel="Хэмжсэн: эхлэх">
         <div>
           <label className="label">Станц</label>
           <select name="station" defaultValue={stationOk ? station : ""} className="input">
@@ -150,6 +150,7 @@ export default async function AanbHistoryPage({ searchParams }: { searchParams: 
           <input name="q" defaultValue={sp.q ?? ""} className="input" placeholder="Сав 2, АИ-92, ТАТГАЛЗСАН, 18881…" />
         </div>
         <button className="btn-primary">Хайх</button>
+        </DateRangeFields>
       </form>
 
       {notice && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{notice}</p>}

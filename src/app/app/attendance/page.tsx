@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { addDays, fmtDate, fmtMinutes, fmtTime, todayUB } from "@/lib/time";
 import { STATUS_LABELS, type AttendanceLog } from "@/lib/types";
 import { reviewAttendance } from "@/app/admin/actions";
+import { DateRangeFields } from "@/components/date-range-fields";
 
 type Row = AttendanceLog & { employee: { full_name: string; emp_code: string } | null; branch: { name: string } | null };
 
@@ -40,17 +41,14 @@ export default async function AdminAttendance({ searchParams }: { searchParams: 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Ирцийн бүртгэл</h1>
-      <div className="flex flex-wrap items-center gap-2">
-        <form className="flex flex-wrap items-end gap-2">
-          <div><label className="label">Эхлэх</label><input type="date" name="from" defaultValue={from} max={today} className="input w-auto" /></div>
-          <div><label className="label">Дуусах</label><input type="date" name="to" defaultValue={to} max={today} className="input w-auto" /></div>
-          <button className="btn-ghost">Харах</button>
-          {(from !== today || to !== today) && <a href="?" className="btn-ghost">Өнөөдөр</a>}
-        </form>
-        <a href="?trips=1" className={`rounded-full px-3 py-1 text-sm ${tripsOnly ? "bg-brand text-white" : "bg-white ring-1 ring-gray-200"}`}>
-          Батлах шаардлагатай томилолт
-        </a>
-      </div>
+      <form className="card">
+        <DateRangeFields from={from} to={to} today={today}>
+          <button className="btn-primary">Харах</button>
+          <a href="?trips=1" className={`btn ${tripsOnly ? "bg-brand text-white" : "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"}`}>
+            Батлах шаардлагатай томилолт
+          </a>
+        </DateRangeFields>
+      </form>
       <div className="card overflow-x-auto p-0">
         <table className="table">
           <thead><tr><th>Ажилтан</th><th>Өдөр</th><th>Ирсэн</th><th>Явсан</th><th>Ажилласан</th><th>Хоцролт</th><th>Илүү</th><th>Байршил</th><th>Сельфи</th><th>Төлөв</th></tr></thead>

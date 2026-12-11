@@ -6,7 +6,7 @@ import { fmtLiters, fmtMoney } from "@/lib/station-calc";
 import { fmtDateTime } from "@/lib/time";
 import type { FuelReceipt, ShiftReading, StationShift } from "@/lib/types";
 import { CloseShiftForm, OpenShiftForm, ReceiptForm } from "./forms";
-import { loadCalibration, loadPayTypes } from "./measure/data";
+import { loadCalibration, loadPayTypes } from "@/lib/station-data";
 
 export default async function StationShiftPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

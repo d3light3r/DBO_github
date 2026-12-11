@@ -1,6 +1,7 @@
 import { requirePerm } from "@/lib/auth";
 import { buildReport, reportRange } from "@/lib/report";
-import { fmtMinutes } from "@/lib/time";
+import { fmtMinutes, todayUB } from "@/lib/time";
+import { DateRangeFields } from "@/components/date-range-fields";
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const me = await requirePerm("attendance.reports", "/app");
@@ -11,15 +12,15 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Ирцийн тайлан</h1>
-        <form className="flex flex-wrap items-end gap-2">
-          <div><label className="label">Эхлэх</label><input type="date" name="from" defaultValue={from} className="input" /></div>
-          <div><label className="label">Дуусах</label><input type="date" name="to" defaultValue={to} className="input" /></div>
-          <button className="btn-ghost">Харах</button>
-          <a href={`/app/reports/export?${qs}`} className="btn-primary">⬇ Excel татах</a>
-        </form>
+        <a href={`/app/reports/export?${qs}`} className="btn-ghost">⬇ Excel татах</a>
       </div>
+      <form className="card">
+        <DateRangeFields from={from} to={to} today={todayUB()}>
+          <button className="btn-primary">Харах</button>
+        </DateRangeFields>
+      </form>
       <div className="card overflow-x-auto p-0">
         <table className="table">
           <thead>

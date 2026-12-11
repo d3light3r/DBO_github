@@ -1,18 +1,9 @@
 import "server-only";
-import { redirect } from "next/navigation";
-import { stationContext } from "@/lib/station-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { round2, round3 } from "@/lib/station-calc";
 import { stationRangeFrom } from "@/lib/station-range";
 import { addDays } from "@/lib/time";
 import type { StationShift } from "@/lib/types";
-
-/** ШТС хяналт: админ, менежер эсвэл хэд хэдэн станц оноогдсон ажилтан */
-export async function controlContext() {
-  const ctx = await stationContext();
-  if (!ctx.isStaffAdmin && ctx.stations.length < 2) redirect("/station");
-  return ctx;
-}
 
 export type ControlFilter = { from: string; to: string; station: string; ids: string[]; qs: string; notice: string };
 
@@ -23,6 +14,16 @@ export async function parseControlFilter(sp: Record<string, string | undefined>,
   const ids = station ? [station] : stations.map((s) => s.id);
   const qs = new URLSearchParams({ from, to, ...(station ? { station } : {}) }).toString();
   return { from, to, station, ids, qs, notice };
+}
+
+/**
+ * Станцын цэс доторх тайлан (/station/[id]/report г.м.): `station` байхгүй бол энэ станц,
+ * «all» бол хэрэглэгчийн бүх станц, эсвэл сонгосон станц
+ */
+export async function parseStationFilter(sp: Record<string, string | undefined>, stations: { id: string }[], currentId: string): Promise<ControlFilter> {
+  const station = sp.station === "all" ? "" : stations.some((s) => s.id === sp.station) ? sp.station! : currentId;
+  const f = await parseControlFilter({ ...sp, station }, stations);
+  return f.station ? f : { ...f, qs: `${f.qs}&station=all` };
 }
 
 /** ISO цаг → Улаанбаатарын огноо (YYYY-MM-DD) */

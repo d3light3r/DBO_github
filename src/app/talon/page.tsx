@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { customerLabel, fmtMoney, TALON_TYPES } from "@/lib/talon";
 import { customerIdsFor, parseFilters, talonQuery, type TalonRow } from "@/lib/talon-query";
 import { fmtDate, fmtDateTime, todayUB } from "@/lib/time";
+import { DateRangeFields } from "@/components/date-range-fields";
 
 const PAGE = 100;
 
@@ -173,6 +174,20 @@ export default async function TalonsAdmin({ searchParams }: { searchParams: Prom
 
       <div className="min-w-0 space-y-3">
           <form className="card grid grid-cols-2 gap-2 md:grid-cols-4">
+            <DateRangeFields
+              from={f.from}
+              to={f.to}
+              today={today}
+              before={
+                <div>
+                  <label className="label">Огноо</label>
+                  <select name="field" defaultValue={f.field} className="input">
+                    <option value="redeemed">Оруулсан огноо</option>
+                    <option value="sold">Зарсан огноо</option>
+                  </select>
+                </div>
+              }
+            />
             <div>
               <label className="label">Төрөл</label>
               <select name="type" defaultValue={f.type} className="input">
@@ -205,15 +220,6 @@ export default async function TalonsAdmin({ searchParams }: { searchParams: Prom
                 </p>
               )}
             </div>
-            <div>
-              <label className="label">Огноо</label>
-              <select name="field" defaultValue={f.field} className="input">
-                <option value="redeemed">Оруулсан огноо</option>
-                <option value="sold">Зарсан огноо</option>
-              </select>
-            </div>
-            <div><label className="label">Эхлэх</label><input type="date" name="from" defaultValue={f.from} className="input" /></div>
-            <div><label className="label">Дуусах</label><input type="date" name="to" defaultValue={f.to} className="input" /></div>
             <div><label className="label">Сериал</label><input name="serial" defaultValue={f.serial} className="input font-mono uppercase" placeholder="AB00012" /></div>
             <div className="col-span-2 flex gap-2 md:col-span-4">
               <button className="btn-primary">Шүүх</button>

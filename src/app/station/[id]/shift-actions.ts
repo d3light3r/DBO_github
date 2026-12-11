@@ -9,7 +9,7 @@ import { round2, round3, shiftTotals, validateReading } from "@/lib/station-calc
 import type { Employee, ShiftReading, StationShift } from "@/lib/types";
 import { litersAtHeight } from "@/lib/measure-calc";
 import { dailyTotals, payKey, type DailyProduct } from "@/lib/daily-calc";
-import { loadCalibration, loadPayTypes } from "./measure/data";
+import { loadCalibration, loadPayTypes } from "@/lib/station-data";
 
 export type StationState = { ok: boolean; message: string } | null;
 

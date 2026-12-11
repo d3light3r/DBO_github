@@ -3,22 +3,21 @@ import { requireStationPage, stationContext } from "@/lib/station-access";
 import { AppShell } from "@/components/app-shell";
 import type { NavItem } from "@/components/side-nav";
 
-/** Нэг станцын цэс: Ээлж, талон бүртгэх / шүүх, Тайлан, Тохиргоо */
+/** Нэг станцын цэс: Ээлж, ээлжийн тайлан, талон бүртгэх / шүүх, талоны тайлан (сав, хошуу, ажилтны тохиргоо → Удирдлага). Савны хэмжилтийг ээлж хаахад бичиж ААНБ руу илгээнэ */
 export default async function StationLayout({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { emp, station, isAdmin, isStaffAdmin } = await requireStationPage(id);
+  const { emp, station } = await requireStationPage(id);
   const { stations } = await stationContext();
   const base = `/station/${id}`;
   const entry = can(emp, "station.talon.redeem") || can(emp, "station.talon.import");
   const all: [boolean, NavItem][] = [
     [true, { href: base, label: "Ээлж", icon: "clock", exact: true }],
-    [can(emp, "station.measure"), { href: `${base}/measure`, label: station.is_depot ? "Савны хэмжилт" : "Хэмжилт · ээлжийн тайлан", icon: "chart" }],
+    [true, { href: `${base}/report`, label: "Ээлжийн тайлан", icon: "report", also: [`${base}/shift`] }],
     [entry, { href: `${base}/talons`, label: "Ашигласан талон бүртгэх", icon: "ticket", exact: true }],
     [can(emp, "station.talon.search"), { href: `${base}/talons/search`, label: "Талон шүүх", icon: "search" }],
-    [true, { href: `${base}/report`, label: "Ээлжийн тайлан", icon: "report", also: [`${base}/shift`] }],
-    [isAdmin, { href: `${base}/settings`, label: "Тохиргоо", icon: "settings" }],
+    [can(emp, "station.talon.search"), { href: `${base}/talons/report`, label: "Талоны тайлан", icon: "ticket" }],
+    [true, { href: `${base}/aanb`, label: "ААНБ илгээлт", icon: "send" }],
     [stations.length > 1, { href: "/station", label: "Бусад станц", icon: "fuel", exact: true }],
-    [isStaffAdmin || stations.length > 1, { href: "/station/control", label: "ШТС хяналт", icon: "chart", exact: true }],
   ];
 
   return (

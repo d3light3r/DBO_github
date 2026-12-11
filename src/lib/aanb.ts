@@ -118,7 +118,7 @@ const ubStamp = (d: Date) => new Date(d.getTime() + 8 * 3600_000).toISOString().
 /** Илгээх дараалалд буй мөр: ААНБ руу явах яг тэр reading, эсвэл илгээх боломжгүй шалтгаан */
 export type PendingItem = {
   id: string;
-  /** Эх сурвалж: ээлж хаахад бичсэн (tank_measurements) эсвэл «Өдрийн тайлан» (measure_lines) */
+  /** Эх сурвалж: ээлж хаахад бичсэн (tank_measurements). «daily» = хуучин «Өдрийн тайлан» (зөвхөн түүхэнд) */
   source: "shift" | "daily";
   station: string;
   tank_no: string;
@@ -134,12 +134,12 @@ async function collectPending(orgId: string, s: AanbSettings, now: Date) {
   // ААНБ 7 хоногоос хуучныг хүлээж авахгүй тул ээлжийн хэмжилтээс зөвхөн сүүлийн 7 хоногийнхыг авна
   const since = new Date(now.getTime() - MAX_AGE_MS).toISOString();
 
-  const [{ data: lineRows }, { data: units }, tmRes] = await Promise.all([
-    db.from("measure_lines").select("id, report_id, branch_id, tank_no, product, measured_at, sold_l, volume_l, mass_kg, density, level_mm, temp_c")
-      .eq("organization_id", orgId).is("aanb_status", null).order("measured_at").limit(5000),
+  // Эх сурвалж: зөвхөн ээлж хаахад бичсэн савны хэмжилт («Өдрийн тайлан» хасагдсан; өмнө илгээсэн нь түүхэнд үлдэнэ)
+  const [{ data: units }, tmRes] = await Promise.all([
     db.from("units").select("id, name, aanb_code").eq("organization_id", orgId).eq("is_station", true),
     db.from("tank_measurements").select("id, branch_id, liters, mass_kg, sg, height_cm, temp_c, measured_at, tank:station_tanks(name, tank_no, fuel:fuel_types(name))")
-      .eq("organization_id", orgId).is("aanb_status", null).gte("measured_at", since).order("measured_at").limit(5000),
+      // shift_id-тэй = ээлж хаахад бичсэн (хуучин «Өдрийн тайлан»-гийн shift_id-гүй хуулбар мөрийг авахгүй)
+      .eq("organization_id", orgId).not("shift_id", "is", null).is("aanb_status", null).gte("measured_at", since).order("measured_at").limit(5000),
   ]);
   type TmRow = {
     id: string; branch_id: string; liters: number; mass_kg: number | null; sg: number | null; height_cm: number | null; temp_c: number | null; measured_at: string;
@@ -165,7 +165,7 @@ async function collectPending(orgId: string, s: AanbSettings, now: Date) {
       temp_c: m.temp_c == null ? null : Number(m.temp_c),
     };
   });
-  const rows = [...((lineRows ?? []) as LineRow[]).map((l) => ({ ...l, source: "daily" as const })), ...shiftRows]
+  const rows = [...shiftRows]
     .sort((a, b) => a.measured_at.localeCompare(b.measured_at));
   const unitMap = new Map((units ?? []).map((u) => [u.id as string, { name: u.name as string, code: (u.aanb_code as string | null)?.trim() || null }]));
 
@@ -334,12 +334,8 @@ async function postTeams(
   now: Date,
 ) {
   if (!/^https:\/\//.test(s.teams_webhook_url)) return;
-  const db = createAdminClient();
-  const ids = [...new Set(meta.map((m) => m.report_id).filter(Boolean))];
-  const { data: reps } = ids.length
-    ? await db.from("measure_reports").select("id, report_date, total_sales, cash_due, deposit, difference, attendant_names, warning").in("id", ids)
-    : { data: [] };
-  const repMap = new Map((reps ?? []).map((r) => [r.id as string, r]));
+  // Хуучин «Өдрийн тайлан»-гийн мөнгөний мэдээлэл (report_id) одоо байхгүй — ээлжийн хэмжилт станцаар бүлэглэнэ
+  const repMap = new Map<string, Record<string, unknown>>();
 
   type Block = Record<string, unknown>;
   const blocks: Block[] = [

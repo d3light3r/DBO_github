@@ -28,8 +28,9 @@ export default async function ShiftDetail({
   const { id: stationId, shiftId: id } = await params;
   const { emp: me, station } = await requireStationPage(stationId);
   const q = await searchParams;
-  const fromControl = q.back === "control";
-  const back = new URLSearchParams({ ...(q.from ? { from: q.from } : {}), ...(q.to ? { to: q.to } : {}) }).toString();
+  // back=all (эсвэл хуучин back=control): «Бүх станц» тайлангаас ирсэн
+  const fromAll = q.back === "all" || q.back === "control";
+  const back = new URLSearchParams({ ...(q.from ? { from: q.from } : {}), ...(q.to ? { to: q.to } : {}), ...(fromAll ? { station: "all" } : {}) }).toString();
   const db = createAdminClient();
   const { data } = await db.from("station_shifts").select("*").eq("id", id).eq("branch_id", station.id).maybeSingle();
   const s = data as StationShift | null;
@@ -60,8 +61,8 @@ export default async function ShiftDetail({
 
   return (
     <div className="max-w-4xl space-y-6">
-      <Link href={fromControl ? `/station/control?${back}` : `/station/${station.id}/report?${back}`} className="text-sm text-brand">
-        {fromControl ? "← ШТС хяналт" : "← Ээлжийн тайлан"}
+      <Link href={`/station/${station.id}/report?${back}`} className="text-sm text-brand">
+        ← Ээлжийн тайлан
       </Link>
       <div>
         <h2 className="text-lg font-bold">Ээлжийн дэлгэрэнгүй</h2>

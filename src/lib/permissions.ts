@@ -43,7 +43,6 @@ export const APPS = [
     title: "⛽ ШТС апп",
     desc: "Савны хэмжилт / ээлжийн тайлан (ААНБ), талон бүртгэл (оноосон станц, эсвэл өөрийн салбарт)",
     perms: [
-      { key: "station.measure", label: "Савны хэмжилт / ээлжийн тайлан", desc: "Сав бүрийн хэмжилт, төлбөрийн задаргаа илгээх (ААНБ руу явна)" },
       { key: "station.talon.redeem", label: "Ашигласан талон бүртгэх", desc: "Талоныг бүртгэлд оруулах" },
       { key: "station.talon.import", label: "ШТС талон импорт", desc: "Ашигласан талоныг Excel-ээс огнооны хязгааргүй оруулах" },
       { key: "station.talon.search", label: "Талон шүүх", desc: "Оруулсан талоныг шүүж, харилцагчаар тайлан харах" },
@@ -62,9 +61,9 @@ export const ROLE_DEFAULTS: Record<Role, Perm[]> = {
   admin: ALL_PERMS,
   manager: [
     "attendance.punch", "attendance.dashboard", "attendance.log", "attendance.approvals", "attendance.reports",
-    "talon.list", "talon.search", "talon.sell", "talon.customers", "station.talon.redeem", "station.talon.search", "station.measure",
+    "talon.list", "talon.search", "talon.sell", "talon.customers", "station.talon.redeem", "station.talon.search",
   ],
-  employee: ["attendance.punch", "station.talon.redeem", "station.talon.search", "station.measure"],
+  employee: ["attendance.punch", "station.talon.redeem", "station.talon.search"],
 };
 
 /**

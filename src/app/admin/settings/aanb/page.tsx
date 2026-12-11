@@ -1,4 +1,5 @@
 import { requireAdmin } from "@/lib/auth";
+import { AanbRecentShifts } from "@/components/aanb-recent-shifts";
 import { createAdminClient } from "@/lib/supabase/admin";
 import Link from "next/link";
 import { apiHost, envAuth, loadAanbSettings, previewPending, type AanbResponse, type SentRow } from "@/lib/aanb";
@@ -87,7 +88,6 @@ const nowDate = () => new Date();
 
 type StationRow = { id: string; name: string; aanb_code: string | null; is_depot: boolean; is_active: boolean };
 type TankRow = { id: string; branch_id: string; name: string; tank_no: string | null; is_active: boolean; fuel: { name: string } | null };
-type LineRow = { report_id: string; branch_id: string; tank_no: string; product: string; volume_l: number; mass_kg: number; aanb_status: string | null; measured_at: string };
 const statusCls = (s: string | null) => (!s ? "text-gray-400" : s.startsWith("ИЛГЭЭСЭН") ? "text-emerald-600" : "text-brand");
 
 /** Удирдлага → Тохиргоо → ААНБ илгээлт (зөвхөн админ). client_secret нь .env.local / Cloudflare secret-д */
@@ -95,35 +95,15 @@ export default async function AanbSettingsPage() {
   const me = await requireAdmin();
   const db = createAdminClient();
   const org = me.organization_id;
-  const [s, { data: logs }, preview, { data: st }, { data: tk }, { data: ln }, { data: tm }] = await Promise.all([
+  const [s, { data: logs }, preview, { data: st }, { data: tk }] = await Promise.all([
     loadAanbSettings(org),
     db.from("aanb_send_log").select("*").eq("organization_id", org).order("ran_at", { ascending: false }).limit(15),
     previewPending(org),
     db.from("units").select("id, name, aanb_code, is_depot, is_active").eq("organization_id", org).eq("is_station", true).order("name"),
     db.from("station_tanks").select("id, branch_id, name, tank_no, is_active, fuel:fuel_types(name)").eq("organization_id", org).order("name"),
-    db.from("measure_lines").select("report_id, branch_id, tank_no, product, volume_l, mass_kg, aanb_status, measured_at").eq("organization_id", org).order("measured_at", { ascending: false }).limit(30),
-    // Ээлж хаахад бичсэн хэмжилт («*» — 0022-оос өмнө aanb_status багана байхгүй ч алдаа гарахгүй)
-    db.from("tank_measurements").select("*, tank:station_tanks(name, tank_no, fuel:fuel_types(name))").eq("organization_id", org).order("measured_at", { ascending: false }).limit(30),
   ]);
   const stations = (st ?? []) as StationRow[];
   const tanks = (tk ?? []) as unknown as TankRow[];
-  type TmRow = { branch_id: string; liters: number; mass_kg: number | null; aanb_status?: string | null; measured_at: string; tank: { name: string; tank_no: string | null; fuel: { name: string } | null } | null };
-  const lines = [
-    ...((ln ?? []) as LineRow[]),
-    ...((tm ?? []) as unknown as TmRow[]).map((m) => ({
-      report_id: "",
-      branch_id: m.branch_id,
-      tank_no: m.tank?.tank_no || (m.tank?.name.match(/\d+/)?.[0] ?? ""),
-      product: m.tank?.fuel?.name ?? "",
-      volume_l: m.liters,
-      mass_kg: m.mass_kg ?? 0,
-      aanb_status: m.aanb_status ?? null,
-      measured_at: m.measured_at,
-    })),
-  ]
-    .sort((a, b) => b.measured_at.localeCompare(a.measured_at))
-    .slice(0, 30);
-  const stName = new Map(stations.map((x) => [x.id, x.name]));
   const secretSet = !!process.env["AANB_CLIENT_SECRET"];
   const ea = envAuth();
   const items = preview.items;
@@ -304,22 +284,8 @@ export default async function AanbSettingsPage() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {/* ---- Сүүлийн хэмжилт, төлөв ---- */}
-        <section className="card space-y-2">
-          <h2 className="font-semibold">📋 Сүүлийн хэмжилтүүд</h2>
-          <ul className="divide-y divide-gray-100 text-xs">
-            {lines.map((l, i) => (
-              <li key={i} className="flex justify-between gap-2 py-1.5">
-                <span>
-                  {stName.get(l.branch_id) ?? ""} · Сав {l.tank_no || "?"} {l.product}: {Number(l.volume_l)} л / {Number(l.mass_kg)} кг
-                  <span className="block text-gray-400">{fmtDateTime(l.measured_at)}</span>
-                </span>
-                <span className={`shrink-0 text-right ${statusCls(l.aanb_status)}`}>{l.aanb_status ?? "Илгээх дараалалд"}</span>
-              </li>
-            ))}
-            {lines.length === 0 && <li className="py-1.5 text-gray-400">Хэмжилт алга.</li>}
-          </ul>
-        </section>
+        {/* ---- ААНБ илгээсэн мэдээлэл: станц бүрийн сүүлийн 3 ээлж ---- */}
+        <AanbRecentShifts stations={stations.filter((x) => x.is_active)} />
 
         {/* ---- Лог ---- */}
         <section className="card space-y-2">

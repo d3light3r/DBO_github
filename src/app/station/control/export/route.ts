@@ -1,11 +1,12 @@
 import ExcelJS from "exceljs";
 import { NextResponse, type NextRequest } from "next/server";
 import { fmtDateTime } from "@/lib/time";
-import { controlContext, loadShiftControl, measureDiff, parseControlFilter, shiftCashDue, shiftNonCash } from "../data";
+import { stationContext } from "@/lib/station-access";
+import { loadShiftControl, measureDiff, parseControlFilter, shiftCashDue, shiftNonCash } from "../data";
 
-/** ШТС хяналт → Ээлжийн тайлан Excel: Ээлжүүд · Савны зөрүү · Төлбөрийн суваг */
+/** ШТС → Ээлжийн тайлан Excel (хэрэглэгчийн станцууд дотор): Ээлжүүд · Савны зөрүү · Төлбөрийн суваг */
 export async function GET(req: NextRequest) {
-  const { emp, stations } = await controlContext();
+  const { emp, stations } = await stationContext();
   const f = await parseControlFilter(Object.fromEntries(req.nextUrl.searchParams), stations);
   const { shifts, pays, measures, empName } = await loadShiftControl(emp.organization_id, f);
   const stName = new Map(stations.map((s) => [s.id, s.name]));
