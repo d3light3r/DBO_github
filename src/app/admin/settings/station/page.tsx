@@ -4,10 +4,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ConfirmButton } from "@/components/confirm-button";
 import { fmtDateTime } from "@/lib/time";
 import type { FuelType, Nozzle, Tank } from "@/lib/types";
-import { changePrice, removeNozzle, removeTank, saveFuel, saveNozzle, savePayType, saveTank } from "./actions";
+import { changePrice, removeNozzle, removeTank, saveContractCustomer, saveFuel, saveNozzle, savePayType, saveTank } from "./actions";
 import { PAY_CALC_LABELS, PAY_KIND_LABELS } from "@/lib/measure-calc";
 
 type PayRow = { id: string; branch_id: string | null; name: string; kind: string; face_value: number; calc: string; per_product: boolean; sort: number; is_active: boolean; source?: string | null };
+type ContractRow = { id: string; branch_id: string | null; name: string; register: string | null; phone: string | null; note: string | null; is_active: boolean };
 type Hist = { id: string; fuel_type_id: string; branch_id: string | null; old_price: number | null; new_price: number; effective_at: string; note: string | null; employee: { full_name: string } | null };
 
 /** datetime-local-ийн утга Улаанбаатарын цагаар */
@@ -51,14 +52,17 @@ export default async function StationConfigPage({ searchParams }: { searchParams
   const pricesOf = (f: FuelType) =>
     Object.fromEntries([["", Number(f.price)], ...stations.map((x) => [x.id, ownPrice.get(`${x.id}|${f.id}`) ?? Number(f.price)])]) as Record<string, number>;
 
-  const [{ data: tk }, { data: nz }, { data: pt }] = station
+  const [{ data: tk }, { data: nz }, { data: pt }, cc] = station
     ? await Promise.all([
         db.from("station_tanks").select("*").eq("branch_id", station.id),
         db.from("station_nozzles").select("*").eq("branch_id", station.id).order("name"),
         db.from("station_pay_types").select("*").eq("organization_id", org).or(`branch_id.is.null,branch_id.eq.${station.id}`).order("sort").order("created_at"),
+        db.from("station_contract_customers").select("*").eq("organization_id", org).or(`branch_id.is.null,branch_id.eq.${station.id}`).order("name"),
       ])
-    : [{ data: [] }, { data: [] }, { data: [] }];
+    : [{ data: [] }, { data: [] }, { data: [] }, { data: [], error: null }];
   const pays = (pt ?? []) as PayRow[];
+  const contracts = (cc.data ?? []) as ContractRow[];
+  const contractMissing = !!cc.error;
   // Савыг дугаараар (1, 2, … 10) эрэмбэлнэ
   const tanks = ((tk ?? []) as Tank[]).sort((a, b) => Number(a.tank_no || 1e9) - Number(b.tank_no || 1e9) || a.name.localeCompare(b.name));
   const nozzles = (nz ?? []) as Nozzle[];
@@ -403,6 +407,61 @@ export default async function StationConfigPage({ searchParams }: { searchParams
                 </tbody>
               </table>
             </div>
+          </section>
+
+          {/* ---------- Гэрээт харилцагч ---------- */}
+          <section className="card space-y-2">
+            <h2 className="font-semibold">🤝 {station.name} · Гэрээт харилцагч</h2>
+            <p className="text-xs text-gray-500">ШТС апп → «Гэрээт борлуулалт» цэсэнд бүртгэхэд энэ жагсаалтаас сонгоно (талоны харилцагчаас тусдаа).</p>
+            {contractMissing ? (
+              <p className="text-sm text-amber-700">Supabase дээр <b>0025_station_contract_customers.sql</b> migration-ийг ажиллуулсны дараа энд нэмнэ.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="text-sm">
+                  <thead className="text-left text-xs text-gray-400">
+                    <tr>
+                      <th className="pb-1 pr-2 font-normal">Нэр</th>
+                      <th className="pb-1 pr-2 font-normal">Регистр</th>
+                      <th className="pb-1 pr-2 font-normal">Утас</th>
+                      <th className="pb-1 pr-2 font-normal">Хамрах</th>
+                      <th className="pb-1 pr-2 font-normal">Тайлбар</th>
+                      <th colSpan={2} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...contracts, null].map((c) => {
+                      const fid = c ? `cc-${c.id}` : "cc-new";
+                      return (
+                        <tr key={fid} className={`border-t ${c ? "border-gray-100" : "border-gray-200"} ${c && !c.is_active ? "opacity-60" : ""}`}>
+                          <td className="py-1.5 pr-2">
+                            <form id={fid} action={saveContractCustomer}>
+                              <input type="hidden" name="station_id" value={station.id} />
+                              {c && <input type="hidden" name="id" value={c.id} />}
+                            </form>
+                            <input form={fid} name="name" defaultValue={c?.name ?? ""} placeholder="Компанийн нэр" required className="input w-52 py-1" />
+                          </td>
+                          <td className="pr-2"><input form={fid} name="register" defaultValue={c?.register ?? ""} className="input w-28 py-1" /></td>
+                          <td className="pr-2"><input form={fid} name="phone" defaultValue={c?.phone ?? ""} className="input w-28 py-1" /></td>
+                          <td className="pr-2">
+                            <select form={fid} name="branch_id" defaultValue={c ? (c.branch_id ?? "") : ""} className="input w-32 py-1">
+                              <option value="">Бүх ШТС</option>
+                              <option value={station.id}>{station.name}</option>
+                            </select>
+                          </td>
+                          <td className="pr-2"><input form={fid} name="note" defaultValue={c?.note ?? ""} className="input w-40 py-1" /></td>
+                          <td className="pr-2">
+                            {c && <label className="flex items-center gap-1 text-xs"><input form={fid} type="checkbox" name="is_active" defaultChecked={c.is_active} className="accent-brand" />Идэвхтэй</label>}
+                          </td>
+                          <td>
+                            <button form={fid} className={c ? "btn-ghost px-2 py-1 text-xs" : "btn-primary px-3 py-1 text-xs"}>{c ? "Хадгалах" : "Нэмэх"}</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </>
       )}

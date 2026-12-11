@@ -11,14 +11,28 @@ export type MoveNozzle = { id: string; name: string; fuel: string; price: number
 const PURPOSES = ["Албаны машин", "Генератор", "Халаалт", "Түгээгүүр засвар"];
 
 /** Залин / дотоод хэрэгцээ / гэрээт борлуулалт бүртгэх маягт (нээлттэй ээлжинд) */
-export function MoveForm({ stationId, kind, nozzles, customers = [] }: { stationId: string; kind: MoveKind; nozzles: MoveNozzle[]; customers?: PickerCustomer[] }) {
+export function MoveForm({
+  stationId,
+  kind,
+  nozzles,
+  customers = [],
+  employees = [],
+}: {
+  stationId: string;
+  kind: MoveKind;
+  nozzles: MoveNozzle[];
+  /** ШТС-ийн гэрээт харилцагч (ШТС тохиргоо → Гэрээт харилцагч) */
+  customers?: PickerCustomer[];
+  /** Зөвшөөрсөн хүн сонгох ажилтнууд */
+  employees?: PickerCustomer[];
+}) {
   const [state, action, pending] = useActionState<MoveState, FormData>(addMove, null);
   return (
     <form action={action} className="card space-y-3" autoComplete="off">
       <input type="hidden" name="station_id" value={stationId} />
       <input type="hidden" name="kind" value={kind} />
       {/* Амжилттай бүртгэсний дараа талбаруудыг цэвэрлэнэ (хошууг хадгална) */}
-      <Fields key={state?.ok ? state.n : "draft"} kind={kind} nozzles={nozzles} customers={customers} />
+      <Fields key={state?.ok ? state.n : "draft"} kind={kind} nozzles={nozzles} customers={customers} employees={employees} />
       {state && (
         <p className={`rounded-lg px-3 py-2 text-sm ${state.ok ? "bg-emerald-50 text-emerald-700" : "bg-brand-soft text-brand"}`}>{state.message}</p>
       )}
@@ -27,7 +41,7 @@ export function MoveForm({ stationId, kind, nozzles, customers = [] }: { station
   );
 }
 
-function Fields({ kind, nozzles, customers }: { kind: MoveKind; nozzles: MoveNozzle[]; customers: PickerCustomer[] }) {
+function Fields({ kind, nozzles, customers, employees }: { kind: MoveKind; nozzles: MoveNozzle[]; customers: PickerCustomer[]; employees: PickerCustomer[] }) {
   const [nozzleId, setNozzleId] = useState(nozzles.length === 1 ? nozzles[0].id : "");
   const [liters, setLiters] = useState("");
   const [meter, setMeter] = useState("");
@@ -102,25 +116,23 @@ function Fields({ kind, nozzles, customers }: { kind: MoveKind; nozzles: MoveNoz
           </div>
           <div>
             <label className="label">Зөвшөөрсөн хүн</label>
-            <input name="approver" className="input" placeholder="Нэр, албан тушаал" />
+            <CustomerPicker customers={employees} name="approver_id" placeholder="Ажилтны нэрээр хайх..." />
           </div>
         </div>
       )}
 
       {kind === "contract" && (
-        <div className="grid gap-2 sm:grid-cols-2">
-          <div>
-            <label className="label">Харилцагч (жагсаалтаас)</label>
-            <CustomerPicker customers={customers} />
-          </div>
-          <div>
-            <label className="label">Эсвэл нэрийг бичих</label>
-            <input name="company" className="input" placeholder="Жагсаалтад байхгүй бол" />
-          </div>
+        <div>
+          <label className="label">Гэрээт харилцагч</label>
+          {customers.length ? (
+            <CustomerPicker customers={customers} name="contract_customer_id" placeholder="Нэр эсвэл регистрээр хайх..." />
+          ) : (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700">Гэрээт харилцагч бүртгээгүй байна. Админ: Удирдлага → ШТС тохиргоо → Гэрээт харилцагч.</p>
+          )}
         </div>
       )}
 
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-2">
         <div>
           <label className="label">Машины дугаар</label>
           <input name="plate" className="input uppercase" placeholder="1234УБА" />
@@ -128,10 +140,6 @@ function Fields({ kind, nozzles, customers }: { kind: MoveKind; nozzles: MoveNoz
         <div>
           <label className="label">Жолооч</label>
           <input name="driver" className="input" />
-        </div>
-        <div>
-          <label className="label">{kind === "contract" ? "Баримт / хуудасны №" : "Хуудас / талоны №"}</label>
-          <input name="doc_no" className="input" />
         </div>
       </div>
 

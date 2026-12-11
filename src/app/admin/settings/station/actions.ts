@@ -255,3 +255,28 @@ export async function savePayType(f: FormData) {
   }
   done(back, error ? `⚠️ Алдаа: ${error.message}` : `«${name}» хадгалагдлаа`);
 }
+
+// ---------------- ШТС гэрээт харилцагч (талоны харилцагчаас тусдаа) ----------------
+export async function saveContractCustomer(f: FormData) {
+  const me = await requireAdmin();
+  const db = createAdminClient();
+  const back = s(f, "station_id");
+  const name = s(f, "name").slice(0, 200);
+  if (!name) done(back, "⚠️ Харилцагчийн нэр хоосон байна");
+  const branchId = s(f, "branch_id") || null; // null = бүх ШТС
+  if (branchId && !(await ownStation(me.organization_id, branchId))) done(back, "⚠️ Станц олдсонгүй");
+  const id = s(f, "id");
+  const row = {
+    name,
+    branch_id: branchId,
+    register: s(f, "register").slice(0, 30) || null,
+    phone: s(f, "phone").slice(0, 50) || null,
+    note: s(f, "note").slice(0, 300) || null,
+    is_active: id ? f.get("is_active") === "on" : true,
+  };
+  const { error } = id
+    ? await db.from("station_contract_customers").update(row).eq("id", id).eq("organization_id", me.organization_id)
+    : await db.from("station_contract_customers").insert({ ...row, organization_id: me.organization_id });
+  if (error && /relation|schema cache|does not exist/i.test(error.message)) done(back, "⚠️ Supabase дээр 0025_station_contract_customers.sql migration-ийг ажиллуулна уу");
+  done(back, error ? `⚠️ Алдаа: ${error.message}` : `«${name}» хадгалагдлаа`);
+}

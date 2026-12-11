@@ -10,6 +10,7 @@ import { isMoveKind, MOVE_META } from "@/lib/fuel-moves";
 export type MoveState = { ok: boolean; message: string; n?: number } | null;
 
 const MIGRATION = "Админ: Supabase дээр 0024_fuel_moves.sql migration-ийг ажиллуулна уу.";
+const MIGRATION_25 = "Админ: Supabase дээр 0025_station_contract_customers.sql migration-ийг ажиллуулна уу.";
 const text = (f: FormData, k: string, max = 200) => String(f.get(k) ?? "").trim().slice(0, max) || null;
 
 /** Залин / дотоод хэрэгцээ / гэрээт борлуулалтыг нээлттэй ээлжинд бүртгэнэ */
@@ -49,7 +50,6 @@ export async function addMove(prev: MoveState, f: FormData): Promise<MoveState> 
     amount: round2(liters * n.fuel.price),
     driver: text(f, "driver"),
     plate: text(f, "plate", 30)?.toUpperCase() ?? null,
-    doc_no: text(f, "doc_no", 60),
     note: text(f, "note", 500),
     created_by: emp.id,
   };
@@ -63,20 +63,33 @@ export async function addMove(prev: MoveState, f: FormData): Promise<MoveState> 
   } else if (kind === "internal") {
     row.purpose = text(f, "purpose");
     if (!row.purpose) return { ok: false, message: "Зориулалтаа бичнэ үү (ж: албаны машин, генератор)." };
-    row.approver = text(f, "approver");
+    const approverId = String(f.get("approver_id") ?? "");
+    if (approverId) {
+      const { data: a } = await db.from("employees").select("id, full_name").eq("id", approverId).eq("organization_id", emp.organization_id).maybeSingle();
+      if (!a) return { ok: false, message: "Зөвшөөрсөн ажилтан олдсонгүй." };
+      row.approver_id = a.id;
+      row.approver = a.full_name;
+    }
   } else {
-    const customerId = String(f.get("customer_id") ?? "");
-    if (customerId) {
-      const { data: c } = await db.from("customers").select("id, name").eq("id", customerId).eq("organization_id", emp.organization_id).maybeSingle();
-      if (!c) return { ok: false, message: "Харилцагч олдсонгүй." };
-      row.customer_id = c.id;
-      row.company = c.name;
-    } else row.company = text(f, "company");
-    if (!row.company) return { ok: false, message: "Харилцагчаа сонгох эсвэл нэрийг бичнэ үү." };
+    const ccId = String(f.get("contract_customer_id") ?? "");
+    if (!ccId) return { ok: false, message: "Гэрээт харилцагчаа сонгоно уу." };
+    const { data: c } = await db
+      .from("station_contract_customers")
+      .select("id, name, branch_id, is_active")
+      .eq("id", ccId)
+      .eq("organization_id", emp.organization_id)
+      .maybeSingle();
+    if (!c || !c.is_active || (c.branch_id && c.branch_id !== branchId)) return { ok: false, message: "Гэрээт харилцагч олдсонгүй." };
+    row.contract_customer_id = c.id;
+    row.company = c.name;
   }
 
   const { error } = await db.from("station_fuel_moves").insert(row);
-  if (error) return { ok: false, message: /relation|schema cache|does not exist/i.test(error.message) ? MIGRATION : "Хадгалж чадсангүй. Дахин оролдоно уу." };
+  if (error) {
+    const m = error.message;
+    const msg = /contract_customer_id|approver_id/i.test(m) ? MIGRATION_25 : /relation|schema cache|does not exist/i.test(m) ? MIGRATION : "Хадгалж чадсангүй. Дахин оролдоно уу.";
+    return { ok: false, message: msg };
+  }
 
   revalidatePath(`/station/${branchId}/${MOVE_META[kind].path}`);
   revalidatePath(`/station/${branchId}`);

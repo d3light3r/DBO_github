@@ -8,7 +8,15 @@ export type PickerCustomer = { id: string; name: string; register: string | null
 const label = (c: PickerCustomer) => (c.name ? `${c.name}${c.register ? ` · ${c.register}` : ""}` : c.register ?? "—");
 
 /** Харилцагчийг нэр эсвэл регистрээр бичиж хайгаад сонгоно. Сонгосон id-г `name` нэртэй нуугдмал талбарт илгээнэ. */
-export function CustomerPicker({ customers, name = "customer_id" }: { customers: PickerCustomer[]; name?: string }) {
+export function CustomerPicker({
+  customers,
+  name = "customer_id",
+  placeholder = "Нэр эсвэл регистрээр хайх...",
+}: {
+  customers: PickerCustomer[];
+  name?: string;
+  placeholder?: string;
+}) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<PickerCustomer | null>(null);
   const [open, setOpen] = useState(false);
@@ -42,7 +50,7 @@ export function CustomerPicker({ customers, name = "customer_id" }: { customers:
             }
           }}
           className="input"
-          placeholder="Нэр эсвэл регистрээр хайх..."
+          placeholder={placeholder}
           autoComplete="off"
         />
       )}

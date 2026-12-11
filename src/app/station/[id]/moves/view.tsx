@@ -2,7 +2,6 @@ import Form from "next/form";
 import { requireStationPage } from "@/lib/station-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadStationSetup } from "@/lib/station";
-import { loadCustomers } from "@/lib/station-data";
 import { stationRangeFrom } from "@/lib/station-range";
 import { fmtLiters, fmtMoney, round2, round3 } from "@/lib/station-calc";
 import { MOVE_META, testErrorPct, type MoveKind } from "@/lib/fuel-moves";
@@ -68,7 +67,31 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
     const inShift = new Set((rs ?? []).map((r) => r.nozzle_id as string));
     formNozzles = nozzles.filter((n) => inShift.has(n.id)).map((n) => ({ id: n.id, name: n.name, fuel: n.fuel.name, price: n.fuel.price, tank: n.tank.name }));
   }
-  const customers = kind === "contract" && open ? await loadCustomers(emp.organization_id) : [];
+  // Гэрээт: ШТС-ийн гэрээт харилцагч (бүх ШТС эсвэл энэ станц); дотоод: зөвшөөрсөн хүн сонгох ажилтнууд
+  const pick = (rows: { id: string; name: string; register?: string | null }[] | null) =>
+    (rows ?? []).map((r) => ({ id: r.id, name: r.name, register: r.register ?? null }));
+  const customers =
+    kind === "contract" && open && !missing
+      ? pick(
+          (
+            await db
+              .from("station_contract_customers")
+              .select("id, name, register")
+              .eq("organization_id", emp.organization_id)
+              .eq("is_active", true)
+              .or(`branch_id.is.null,branch_id.eq.${station.id}`)
+              .order("name")
+          ).data,
+        )
+      : [];
+  const employees =
+    kind === "internal" && open && !missing
+      ? pick(
+          ((await db.from("employees").select("id, full_name").eq("organization_id", emp.organization_id).eq("is_active", true).order("full_name")).data ?? []).map(
+            (e) => ({ id: e.id as string, name: e.full_name as string }),
+          ),
+        )
+      : [];
 
   const empIds = [...new Set([...rows, ...current].map((r) => r.created_by))];
   const { data: emps } = empIds.length ? await db.from("employees").select("id, full_name").in("id", empIds) : { data: [] };
@@ -85,7 +108,7 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
         <section className="card max-w-2xl text-sm text-amber-700">Админ: Supabase дээр <b>0024_fuel_moves.sql</b> migration-ийг ажиллуулсны дараа энэ цэс ажиллана.</section>
       ) : open ? (
         <div className="max-w-2xl space-y-4">
-          <MoveForm stationId={station.id} kind={kind} nozzles={formNozzles} customers={customers} />
+          <MoveForm stationId={station.id} kind={kind} nozzles={formNozzles} customers={customers} employees={employees} />
           <section className="card">
             <h2 className="mb-2 font-semibold">Энэ ээлжийн бүртгэл</h2>
             {current.length === 0 ? (
@@ -197,7 +220,6 @@ function MoveTable({ kind, rows, empName, stationId, canDelete = false }: { kind
                 {kind === "internal" && <th>Зориулалт</th>}
                 <th>Машин · жолооч</th>
                 {kind === "internal" && <th>Зөвшөөрсөн</th>}
-                <th>Баримт №</th>
               </>
             )}
             <th>Бүртгэсэн</th>
@@ -226,7 +248,6 @@ function MoveTable({ kind, rows, empName, stationId, canDelete = false }: { kind
                     {kind === "internal" && <td>{r.purpose}</td>}
                     <td className="whitespace-nowrap text-xs">{[r.plate, r.driver].filter(Boolean).join(" · ")}</td>
                     {kind === "internal" && <td className="text-xs">{r.approver ?? ""}</td>}
-                    <td className="text-xs">{r.doc_no ?? ""}</td>
                   </>
                 )}
                 <td className="whitespace-nowrap text-xs text-gray-500">{empName.get(r.created_by) ?? ""}{r.note && <span className="block text-gray-400">{r.note}</span>}</td>
