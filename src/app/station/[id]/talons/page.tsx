@@ -27,7 +27,7 @@ export default async function StationTalons({ params }: { params: Promise<{ id: 
   const back = settings.data?.backdate_days ?? 0;
 
   return (
-    <>
+    <div className="max-w-2xl space-y-4">
       {redeem && <RedeemForm stationId={station.id} today={today} minDate={addDays(today, -back)} />}
       {stationImport && (
         <RedeemImportForm
@@ -56,6 +56,6 @@ export default async function StationTalons({ params }: { params: Promise<{ id: 
           )}
         </div>
       </div>
-    </>
+    </div>
   );
 }
