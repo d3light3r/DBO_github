@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { addMove, type MoveState } from "./actions";
 import { CustomerPicker, type PickerCustomer } from "@/components/customer-picker";
 import { fmtMoney } from "@/lib/station-calc";
-import type { MoveKind } from "@/lib/fuel-moves";
+import { testErrorPct, type MoveKind } from "@/lib/fuel-moves";
 
 export type MoveNozzle = { id: string; name: string; fuel: string; price: number; tank: string };
 
@@ -30,42 +30,68 @@ export function MoveForm({ stationId, kind, nozzles, customers = [] }: { station
 function Fields({ kind, nozzles, customers }: { kind: MoveKind; nozzles: MoveNozzle[]; customers: PickerCustomer[] }) {
   const [nozzleId, setNozzleId] = useState(nozzles.length === 1 ? nozzles[0].id : "");
   const [liters, setLiters] = useState("");
+  const [meter, setMeter] = useState("");
   const n = nozzles.find((x) => x.id === nozzleId);
-  const l = Number(liters.replace(/[\s,]/g, ""));
+  const num = (v: string) => Number(v.replace(/[\s,]/g, ""));
+  const l = num(liters);
   const amount = n && l > 0 ? Math.round(l * n.price * 100) / 100 : null;
+  const err = kind === "test" && meter.trim() ? testErrorPct(l, num(meter)) : null;
 
-  return (
-    <>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <div>
-          <label className="label">Хошуу</label>
-          <select name="nozzle_id" value={nozzleId} onChange={(e) => setNozzleId(e.target.value)} required className="input">
-            <option value="">— сонгох —</option>
-            {nozzles.map((x) => (
-              <option key={x.id} value={x.id}>{x.name} · {x.fuel} ({x.tank})</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="label">{kind === "test" ? "Мерникийн литр (бодит)" : "Литр"}</label>
-          <input name="liters" value={liters} onChange={(e) => setLiters(e.target.value)} inputMode="decimal" required placeholder="0" className="input text-right tabular-nums" />
-          {kind !== "test" && amount != null && <p className="mt-0.5 text-right text-xs text-gray-500">{fmtMoney(amount)} ({fmtMoney(n!.price)}/л)</p>}
-        </div>
-      </div>
+  const nozzleSelect = (
+    <div>
+      <label className="label">Хошуу</label>
+      <select name="nozzle_id" value={nozzleId} onChange={(e) => setNozzleId(e.target.value)} required className="input">
+        <option value="">— сонгох —</option>
+        {nozzles.map((x) => (
+          <option key={x.id} value={x.id}>{x.name} · {x.fuel} ({x.tank})</option>
+        ))}
+      </select>
+    </div>
+  );
 
-      {kind === "test" && (
+  if (kind === "test")
+    return (
+      <>
         <div className="grid gap-2 sm:grid-cols-2">
-          <div>
-            <label className="label">Тоолуурын заасан литр <span className="font-normal text-gray-400">(заавал биш)</span></label>
-            <input name="meter_liters" inputMode="decimal" placeholder="0" className="input text-right tabular-nums" />
-            <p className="mt-0.5 text-[11px] text-gray-400">Түгээгүүрийн дэлгэц дээр гарсан литр</p>
-          </div>
+          {nozzleSelect}
           <div>
             <label className="label">Мерникийн дугаар <span className="font-normal text-gray-400">(заавал биш)</span></label>
             <input name="measure_no" className="input" placeholder="М-10" />
           </div>
         </div>
-      )}
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div>
+            <label className="label">Тоолуураар гарсан литр</label>
+            <input name="meter_liters" value={meter} onChange={(e) => setMeter(e.target.value)} inputMode="decimal" required placeholder="0" className="input text-right tabular-nums" />
+            <p className="mt-0.5 text-[11px] text-gray-400">Түгээгүүрийн дэлгэц дээр гарсан литр — борлуулалтаас хасагдана</p>
+          </div>
+          <div>
+            <label className="label">Мерникийн литр</label>
+            <input name="liters" value={liters} onChange={(e) => setLiters(e.target.value)} inputMode="decimal" required placeholder="0" className="input text-right tabular-nums" />
+            {err != null && (
+              <p className={`mt-0.5 text-right text-xs tabular-nums ${Math.abs(err) > 0.5 ? "font-semibold text-brand" : "text-gray-500"}`}>
+                Алдаа: {err > 0 ? "+" : ""}{err}%{Math.abs(err) > 0.5 ? " — хязгаараас (±0.5%) хэтэрсэн" : ""}
+              </p>
+            )}
+          </div>
+        </div>
+        <div>
+          <label className="label">Тайлбар <span className="font-normal text-gray-400">(заавал биш)</span></label>
+          <input name="note" className="input" />
+        </div>
+      </>
+    );
+
+  return (
+    <>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {nozzleSelect}
+        <div>
+          <label className="label">Литр</label>
+          <input name="liters" value={liters} onChange={(e) => setLiters(e.target.value)} inputMode="decimal" required placeholder="0" className="input text-right tabular-nums" />
+          {amount != null && <p className="mt-0.5 text-right text-xs text-gray-500">{fmtMoney(amount)} ({fmtMoney(n!.price)}/л)</p>}
+        </div>
+      </div>
 
       {kind === "internal" && (
         <div className="grid gap-2 sm:grid-cols-2">
@@ -94,22 +120,20 @@ function Fields({ kind, nozzles, customers }: { kind: MoveKind; nozzles: MoveNoz
         </div>
       )}
 
-      {kind !== "test" && (
-        <div className="grid gap-2 sm:grid-cols-3">
-          <div>
-            <label className="label">Машины дугаар</label>
-            <input name="plate" className="input uppercase" placeholder="1234УБА" />
-          </div>
-          <div>
-            <label className="label">Жолооч</label>
-            <input name="driver" className="input" />
-          </div>
-          <div>
-            <label className="label">{kind === "contract" ? "Баримт / хуудасны №" : "Хуудас / талоны №"}</label>
-            <input name="doc_no" className="input" />
-          </div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <div>
+          <label className="label">Машины дугаар</label>
+          <input name="plate" className="input uppercase" placeholder="1234УБА" />
         </div>
-      )}
+        <div>
+          <label className="label">Жолооч</label>
+          <input name="driver" className="input" />
+        </div>
+        <div>
+          <label className="label">{kind === "contract" ? "Баримт / хуудасны №" : "Хуудас / талоны №"}</label>
+          <input name="doc_no" className="input" />
+        </div>
+      </div>
 
       <div>
         <label className="label">Тайлбар <span className="font-normal text-gray-400">(заавал биш)</span></label>

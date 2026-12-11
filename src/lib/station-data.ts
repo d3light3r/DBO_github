@@ -52,9 +52,9 @@ export async function loadCalibration(tankIds: string[]): Promise<Map<string, Ca
 
 /** Ээлжийн залин / дотоод хэрэгцээ / гэрээт бүртгэл. missing = 0024 migration ажиллаагүй */
 export async function loadShiftMoves(shiftId: string): Promise<{ rows: MoveRow[]; missing: boolean }> {
-  const { data, error } = await createAdminClient().from("station_fuel_moves").select("kind, nozzle_id, fuel_type_id, liters").eq("shift_id", shiftId);
+  const { data, error } = await createAdminClient().from("station_fuel_moves").select("kind, nozzle_id, fuel_type_id, liters, meter_liters").eq("shift_id", shiftId);
   if (error) return { rows: [], missing: true };
-  return { rows: (data ?? []).map((r) => ({ kind: r.kind as MoveKind, nozzle_id: r.nozzle_id, fuel_type_id: r.fuel_type_id, liters: Number(r.liters) })), missing: false };
+  return { rows: (data ?? []).map((r) => ({ kind: r.kind as MoveKind, nozzle_id: r.nozzle_id, fuel_type_id: r.fuel_type_id, liters: Number(r.liters), meter_liters: r.meter_liters != null ? Number(r.meter_liters) : null })), missing: false };
 }
 
 /** Идэвхтэй бүх харилцагч (Supabase нэг удаад 1000 мөр буцаадаг тул хуудаслаж авна) */

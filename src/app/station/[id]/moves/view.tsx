@@ -132,18 +132,20 @@ export async function MovesView({ id, kind, sp }: { id: string; kind: MoveKind; 
 
 /** Бүтээгдэхүүнээр (гэрээт бол харилцагчаар) нийлбэр */
 function Summary({ kind, rows }: { kind: MoveKind; rows: Move[] }) {
+  // Залин: борлуулалтаас хасагдсан тоолуурын литр
+  const lit = (r: Move) => Number(kind === "test" && r.meter_liters != null ? r.meter_liters : r.liters);
   const group = (key: (r: Move) => string) => {
     const m = new Map<string, Sum>();
     for (const r of rows) {
       const k = key(r);
       const g = m.get(k) ?? { l: 0, amt: 0, n: 0 };
-      m.set(k, { l: round3(g.l + Number(r.liters)), amt: round2(g.amt + Number(r.amount ?? 0)), n: g.n + 1 });
+      m.set(k, { l: round3(g.l + lit(r)), amt: round2(g.amt + Number(r.amount ?? 0)), n: g.n + 1 });
     }
     return [...m].sort((a, b) => b[1].l - a[1].l);
   };
   const byProduct = group((r) => r.product ?? "—");
   const byCompany = kind === "contract" ? group((r) => r.company ?? "—") : [];
-  const total = rows.reduce((a, r) => ({ l: round3(a.l + Number(r.liters)), amt: round2(a.amt + Number(r.amount ?? 0)) }), { l: 0, amt: 0 });
+  const total = rows.reduce((a, r) => ({ l: round3(a.l + lit(r)), amt: round2(a.amt + Number(r.amount ?? 0)) }), { l: 0, amt: 0 });
   return (
     <div className="flex flex-col gap-3 md:flex-row">
       <SumBlock title="Бүтээгдэхүүнээр" list={byProduct} total={total} money={kind !== "test"} />
@@ -181,15 +183,16 @@ function MoveTable({ kind, rows, empName, stationId, canDelete = false }: { kind
             <th>Огноо</th>
             {kind === "contract" && <th>Харилцагч</th>}
             <th>Хошуу</th>
-            <th className="text-right">{kind === "test" ? "Мерник л" : "Литр"}</th>
             {kind === "test" ? (
               <>
                 <th className="text-right">Тоолуур л</th>
+                <th className="text-right">Мерник л</th>
                 <th className="text-right">Алдаа %</th>
                 <th>Мерник №</th>
               </>
             ) : (
               <>
+                <th className="text-right">Литр</th>
                 <th className="text-right">Дүн</th>
                 {kind === "internal" && <th>Зориулалт</th>}
                 <th>Машин · жолооч</th>
@@ -209,15 +212,16 @@ function MoveTable({ kind, rows, empName, stationId, canDelete = false }: { kind
                 <td className="whitespace-nowrap text-xs">{fmtDateTime(r.created_at)}</td>
                 {kind === "contract" && <td className="font-medium">{r.company}</td>}
                 <td className="whitespace-nowrap">{r.nozzle_name} <span className="text-xs text-gray-400">· {r.product}</span></td>
-                <td className="text-right tabular-nums">{fmtLiters(Number(r.liters))}</td>
                 {kind === "test" ? (
                   <>
                     <td className="text-right tabular-nums">{r.meter_liters != null ? fmtLiters(Number(r.meter_liters)) : "—"}</td>
+                    <td className="text-right tabular-nums">{fmtLiters(Number(r.liters))}</td>
                     <td className={`text-right tabular-nums ${err != null && Math.abs(err) > 0.5 ? "font-semibold text-brand" : ""}`}>{err != null ? `${err > 0 ? "+" : ""}${err}%` : "—"}</td>
                     <td className="text-xs">{r.measure_no ?? ""}</td>
                   </>
                 ) : (
                   <>
+                    <td className="text-right tabular-nums">{fmtLiters(Number(r.liters))}</td>
                     <td className="text-right tabular-nums">{fmtMoney(Number(r.amount ?? 0))}</td>
                     {kind === "internal" && <td>{r.purpose}</td>}
                     <td className="whitespace-nowrap text-xs">{[r.plate, r.driver].filter(Boolean).join(" · ")}</td>

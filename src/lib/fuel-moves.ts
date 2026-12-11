@@ -14,7 +14,7 @@ export const MOVE_META: Record<MoveKind, { title: string; icon: string; path: st
     title: "Залин",
     icon: "🧪",
     path: "zalin",
-    desc: "Түгээгүүрийг мерникээр шалгаад түлшийг саванд буцааж хийсэн литр. Ээлж хаахад тухайн хошууны борлуулалтаас хасагдана.",
+    desc: "Түгээгүүрийг мерникээр шалгаад түлшийг саванд буцааж хийсэн. Тоолуураар гарсан литр ээлж хаахад тухайн хошууны борлуулалтаас хасагдана, мерникийн литрээр тоолуурын алдааг бодно.",
   },
   internal: {
     title: "Дотоод хэрэгцээ",
@@ -32,10 +32,10 @@ export const MOVE_META: Record<MoveKind, { title: string; icon: string; path: st
 
 export const isMoveKind = (v: string): v is MoveKind => (MOVE_KINDS as string[]).includes(v);
 
-export type MoveRow = { kind: MoveKind; nozzle_id: string | null; fuel_type_id: string | null; liters: number };
+export type MoveRow = { kind: MoveKind; nozzle_id: string | null; fuel_type_id: string | null; liters: number; meter_liters?: number | null };
 
 export type MoveSums = {
-  /** хошуу → залин литр */
+  /** хошуу → залин литр (тоолуураар гарсан литр — хошууны заалтад орсон тул борлуулалтаас хасна) */
   test: Record<string, number>;
   /** бүтээгдэхүүн → литр */
   internal: Record<string, number>;
@@ -48,7 +48,8 @@ export function sumMoves(rows: MoveRow[]): MoveSums {
     const key = r.kind === "test" ? r.nozzle_id : r.fuel_type_id;
     if (!key) continue;
     const m = out[r.kind];
-    m[key] = round3((m[key] ?? 0) + Number(r.liters));
+    const l = r.kind === "test" && r.meter_liters != null ? Number(r.meter_liters) : Number(r.liters);
+    m[key] = round3((m[key] ?? 0) + l);
   }
   return out;
 }

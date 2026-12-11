@@ -25,6 +25,14 @@ test("бүртгэлийг төрлөөр нь нэгтгэнэ: залин хо
   assert.deepEqual(s.contract, { f92: 150.5 });
 });
 
+test("залин: тоолуураар гарсан литрийг хасна (мерникийн литр нь зөвхөн алдаа бодоход)", () => {
+  const s = sumMoves([
+    { kind: "test", nozzle_id: "n1", fuel_type_id: "f92", liters: 10, meter_liters: 10.05 },
+    { kind: "test", nozzle_id: "n1", fuel_type_id: "f92", liters: 20, meter_liters: null },
+  ]);
+  assert.deepEqual(s.test, { n1: 30.05 });
+});
+
 test("Гэрээт / Дотоод суваг бүртгэлээс бөглөгдөнө: ₮ бол литр × үнэ, литр бол литр", () => {
   const ch = (id: string, kind: PayChannel["kind"], source: PayChannel["source"], per_product = true): PayChannel => ({
     id, name: id, kind, face_value: 0, calc: "minus", per_product, source,

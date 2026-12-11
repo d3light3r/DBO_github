@@ -56,8 +56,9 @@ export async function addMove(prev: MoveState, f: FormData): Promise<MoveState> 
 
   if (kind === "test") {
     const meter = formNum(f, "meter_liters");
-    if (meter != null && meter < 0) return { ok: false, message: "Тоолуурын литр сөрөг байж болохгүй." };
-    row.meter_liters = meter != null ? round3(meter) : null;
+    if (meter == null || meter <= 0) return { ok: false, message: "Тоолуураар гарсан литрээ оруулна уу." };
+    if (meter > 100000) return { ok: false, message: "Тоолуурын литр хэт их байна." };
+    row.meter_liters = round3(meter);
     row.measure_no = text(f, "measure_no", 60);
   } else if (kind === "internal") {
     row.purpose = text(f, "purpose");
@@ -79,7 +80,8 @@ export async function addMove(prev: MoveState, f: FormData): Promise<MoveState> 
 
   revalidatePath(`/station/${branchId}/${MOVE_META[kind].path}`);
   revalidatePath(`/station/${branchId}`);
-  return { ok: true, message: `${MOVE_META[kind].title}: ${n.name} · ${round3(liters)} л бүртгэлээ.`, n: (prev?.n ?? 0) + 1 };
+  const shown = kind === "test" ? `тоолуур ${row.meter_liters} л, мерник ${round3(liters)} л` : `${round3(liters)} л`;
+  return { ok: true, message: `${MOVE_META[kind].title}: ${n.name} · ${shown} бүртгэлээ.`, n: (prev?.n ?? 0) + 1 };
 }
 
 /** Нээлттэй ээлжийн бүртгэлийг устгана (хаагдсан ээлжийнх засагдахгүй) */
