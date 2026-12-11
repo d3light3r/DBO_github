@@ -4,12 +4,12 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formNum, requireStation } from "@/lib/station-guard";
 import { loadStationSetup, tankStatuses } from "@/lib/station";
-import { round2, round3, shiftTotals, validateReading } from "@/lib/station-calc";
+import { readingSales, round2, round3, shiftTotals, validateReading, validateSplit, type PriceSplit } from "@/lib/station-calc";
 import type { ShiftReading, StationShift } from "@/lib/types";
 import { litersAtHeight } from "@/lib/measure-calc";
 import { dailyTotals, payKey, type DailyProduct } from "@/lib/daily-calc";
-import { loadCalibration, loadPayTypes, loadShiftMoves } from "@/lib/station-data";
-import { autoPayInput, sumMoves } from "@/lib/fuel-moves";
+import { loadCalibration, loadPayTypes, loadShiftMoves, loadShiftPriceChanges } from "@/lib/station-data";
+import { autoPayInput, sumMoves, testsBefore } from "@/lib/fuel-moves";
 
 export type StationState = { ok: boolean; message: string } | null;
 
@@ -143,9 +143,12 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
   // Залин / дотоод хэрэгцээ / гэрээт бүртгэл (Залин, Дотоод хэрэгцээ, Гэрээт цэснээс)
   const moves = await loadShiftMoves(shift.id);
   const sums = sumMoves(moves.rows);
+  // Ээлжийн дундуур үнэ өөрчлөгдсөн бол хошуу бүрийн «Үнэ өөрчлөлт»-д бичсэн заалтаар 2 хуваана
+  const pc = await loadShiftPriceChanges(emp.organization_id, branchId, shift);
+  const before = testsBefore(moves.rows, [...pc.changes.values()]);
 
   // Тоолуурын дуусах заалт (борлуулалт = дуусах − эхлэх − залин)
-  const updates: { id: string; nozzle_id: string; start: number; end: number; price: number; test: number }[] = [];
+  const updates: { id: string; nozzle_id: string; start: number; end: number; price: number; test: number; change: PriceSplit | null }[] = [];
   for (const r of readings) {
     const n = nozzleMap.get(r.nozzle_id);
     const name = n?.name ?? "Хошуу";
@@ -157,7 +160,23 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
     const test = sums.test[r.nozzle_id] ?? 0;
     const run = round3(end! - Number(r.start_reading));
     if (test > run) return { ok: false, message: `${name}: залин (${test} л) тоолуурын гүйлтээс (${run} л) их байна. Залин цэснээс шалгана уу.` };
-    updates.push({ id: r.id, nozzle_id: r.nozzle_id, start: Number(r.start_reading), end: round3(end!), price, test });
+    const c = pc.changes.get(r.nozzle_id);
+    const changed = n ? pc.fuels.get(n.fuel.id) : undefined;
+    if (!pc.missing && !c && changed)
+      return {
+        ok: false,
+        message: `${name}: ${n!.fuel.name}-ийн үнэ ээлжийн дундуур өөрчлөгдсөн (${changed.old_price ?? "?"} → ${changed.new_price}₮). «Үнэ өөрчлөлт» цэснээс шинэ үнэ эхэлсэн милл заалтыг бичнэ үү.`,
+      };
+    const change = c ? { reading: c.reading, oldPrice: c.old_price, testBefore: before[r.nozzle_id] ?? 0 } : null;
+    if (change) {
+      const sErr = validateSplit(Number(r.start_reading), end!, change.reading);
+      if (sErr) return { ok: false, message: `${name}: ${sErr}. «Үнэ өөрчлөлт» цэснээс засна уу.` };
+    }
+    const u = { id: r.id, nozzle_id: r.nozzle_id, start: Number(r.start_reading), end: round3(end!), price, test, change };
+    const seg = readingSales(u);
+    if ((seg.oldLiters ?? 0) < 0 || seg.liters - (seg.oldLiters ?? 0) < 0)
+      return { ok: false, message: `${name}: залин үнэ өөрчлөгдөхөөс өмнөх/хойших гүйлтээс их байна.` };
+    updates.push(u);
   }
 
   // Төлбөрийн задаргаа: ШТС тохиргооны сувгууд, бүтээгдэхүүн тус бүрээр (өдрийн тайлантай адил тооцоо)
@@ -167,7 +186,14 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
     const fuel = nozzleMap.get(u.nozzle_id)?.fuel;
     if (!fuel) continue;
     const cur = prodMap.get(fuel.id);
-    prodMap.set(fuel.id, { id: fuel.id, name: fuel.name, price: fuel.price, soldL: round3((cur?.soldL ?? 0) + (u.end - u.start - u.test)) });
+    const sale = readingSales(u);
+    prodMap.set(fuel.id, {
+      id: fuel.id,
+      name: fuel.name,
+      price: fuel.price,
+      soldL: round3((cur?.soldL ?? 0) + sale.liters),
+      sales: round2((cur?.sales ?? 0) + sale.amount),
+    });
   }
   const products = [...prodMap.values()];
   const payIn: Record<string, number> = autoPayInput(channels, products, sums);
@@ -251,12 +277,11 @@ export async function closeShift(_prev: StationState, f: FormData): Promise<Stat
 
   // 1) Заалт
   for (const u of updates) {
-    const liters = round3(u.end - u.start - u.test);
-    const row = { end_reading: u.end, price: u.price, liters, amount: round2(liters * u.price) };
-    const { error } = await db
-      .from("shift_readings")
-      .update(moves.missing ? row : { ...row, test_liters: u.test || null })
-      .eq("id", u.id);
+    const sale = readingSales(u);
+    const row = { end_reading: u.end, price: u.price, liters: sale.liters, amount: sale.amount };
+    const full = { ...row, ...(moves.missing ? {} : { test_liters: u.test || null }), ...(u.change ? { old_price: u.change.oldPrice, old_liters: sale.oldLiters } : {}) };
+    let { error } = await db.from("shift_readings").update(full).eq("id", u.id);
+    if (missingColumn(error)) ({ error } = await db.from("shift_readings").update(row).eq("id", u.id));
     if (error) return { ok: false, message: "Заалт хадгалж чадсангүй. Дахин оролдоно уу." };
   }
   // 2) Савны хэмжилт

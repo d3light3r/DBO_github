@@ -78,7 +78,14 @@ export type PayChannel = {
   /** Бүртгэлээс автоматаар бөглөгдөх суваг (Гэрээт / Дотоод хэрэгцээ). null = гараар */
   source?: "contract" | "internal" | null;
 };
-export type DailyProduct = { id: string; name: string; price: number; soldL: number | null };
+export type DailyProduct = {
+  id: string;
+  name: string;
+  price: number;
+  soldL: number | null;
+  /** Борлуулалтын дүн (үнэ ээлжийн дундуур өөрчлөгдсөн бол хоёр үнээр бодсон). Байхгүй бол soldL × price */
+  sales?: number;
+};
 
 /** Оруулсан утгын түлхүүр: «сувгийн id|бүтээгдэхүүний id» (бүтээгдэхүүнгүй бол «id|») */
 export const payKey = (payId: string, fuelId: string | null) => `${payId}|${fuelId ?? ""}`;
@@ -107,7 +114,7 @@ export function dailyTotals(channels: PayChannel[], products: DailyProduct[], in
   const byProduct: Record<string, ProductTotals> = {};
   let sales = 0;
   for (const p of products) {
-    const s = p.soldL != null ? round2(p.soldL * p.price) : 0;
+    const s = p.sales != null ? round2(p.sales) : p.soldL != null ? round2(p.soldL * p.price) : 0;
     sales += s;
     byProduct[p.id] = { sales: s, nonCash: 0, nonCashL: 0, cash: s, cashL: p.soldL };
   }

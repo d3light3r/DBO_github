@@ -6,8 +6,9 @@ import { fmtLiters, fmtMoney } from "@/lib/station-calc";
 import { fmtDateTime } from "@/lib/time";
 import type { FuelReceipt, ShiftReading, StationShift } from "@/lib/types";
 import { CloseShiftForm, OpenShiftForm, ReceiptForm } from "./forms";
-import { loadCalibration, loadPayTypes, loadShiftMoves } from "@/lib/station-data";
-import { sumMoves, type MoveSums } from "@/lib/fuel-moves";
+import { loadCalibration, loadPayTypes, loadShiftMoves, loadShiftPriceChanges } from "@/lib/station-data";
+import { emptySums, sumMoves, testsBefore, type MoveSums } from "@/lib/fuel-moves";
+import type { PriceSplit } from "@/lib/station-calc";
 
 export default async function StationShiftPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -52,16 +53,24 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
   let receipts: FuelReceipt[] = [];
   let openerName = "";
   let talonAmount = 0;
-  let moveSums: MoveSums = { test: {}, internal: {}, contract: {} };
+  let moveSums: MoveSums = emptySums();
+  const priceChanges: Record<string, PriceSplit> = {};
+  const pendingPrice: string[] = [];
   if (open) {
-    const [{ data: rs }, { data: rc }, { data: opener }, { data: tl }, mv] = await Promise.all([
+    const [{ data: rs }, { data: rc }, { data: opener }, { data: tl }, mv, pc] = await Promise.all([
       db.from("shift_readings").select("*").eq("shift_id", open.id),
       db.from("fuel_receipts").select("*").eq("shift_id", open.id).order("received_at"),
       db.from("employees").select("full_name").eq("id", open.opened_by).maybeSingle(),
       db.rpc("talon_station_totals", { p_unit: station.id, p_shift: open.id }).maybeSingle<{ shift_amount: number }>(),
       loadShiftMoves(open.id),
+      loadShiftPriceChanges(emp.organization_id, station.id, open),
     ]);
     moveSums = sumMoves(mv.rows);
+    const before = testsBefore(mv.rows, [...pc.changes.values()]);
+    for (const [nid, c] of pc.changes) priceChanges[nid] = { reading: c.reading, oldPrice: c.old_price, testBefore: before[nid] ?? 0 };
+    const inShift = new Set(((rs ?? []) as ShiftReading[]).map((r) => r.nozzle_id));
+    if (!pc.missing)
+      for (const n of nozzles) if (inShift.has(n.id) && pc.fuels.has(n.fuel.id) && !pc.changes.has(n.id)) pendingPrice.push(`${n.name} (${n.fuel.name})`);
     talonAmount = Number(tl?.shift_amount ?? 0);
     starts = Object.fromEntries(((rs ?? []) as ShiftReading[]).map((r) => [r.nozzle_id, Number(r.start_reading)]));
     receipts = (rc ?? []) as FuelReceipt[];
@@ -113,7 +122,7 @@ export default async function StationShiftPage({ params }: { params: Promise<{ i
               </ul>
             )}
           </section>
-          <CloseShiftForm stationId={station.id} shiftId={open.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} draft={open.close_draft ?? null} draftAt={open.close_draft_at ?? null} staff={staff} attendants={open.attendant_ids ?? []} moveSums={moveSums} />
+          <CloseShiftForm stationId={station.id} shiftId={open.id} nozzles={nozzleViews} starts={starts} tanks={tankViews} channels={channels} talonAmount={talonAmount} draft={open.close_draft ?? null} draftAt={open.close_draft_at ?? null} staff={staff} attendants={open.attendant_ids ?? []} moveSums={moveSums} priceChanges={priceChanges} pendingPrice={pendingPrice} />
         </>
       ) : (
         <OpenShiftForm stationId={station.id} nozzles={nozzleViews} tanks={tankViews} staff={staff} defaultAttendants={[emp.id]} lastEnd={lastEnd} handoverExpected={Number(lastClosed?.handover_cash ?? 0)} />

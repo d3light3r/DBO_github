@@ -4,12 +4,40 @@
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 export const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
-export type ReadingInput = { start: number; end: number; price: number; /** залин (л) — саванд буцаж орсон */ test?: number };
+/** Ээлжийн дундуур үнэ өөрчлөгдсөн: reading хүртэл хуучин үнээр, түүнээс хойш шинэ (price) үнээр */
+export type PriceSplit = { reading: number; oldPrice: number; /** үнэ өөрчлөгдөхөөс өмнө бүртгэсэн залин (л) */ testBefore?: number };
 
-/** Нэг хошууны борлуулалт: литр = дуусах − эхлэх − залин, дүн = литр × үнэ */
-export function readingSales(r: ReadingInput): { liters: number; amount: number } {
-  const liters = round3(r.end - r.start - (r.test ?? 0));
+export type ReadingInput = {
+  start: number;
+  end: number;
+  price: number;
+  /** залин (л) — саванд буцаж орсон */
+  test?: number;
+  change?: PriceSplit | null;
+};
+
+/**
+ * Нэг хошууны борлуулалт: литр = дуусах − эхлэх − залин, дүн = литр × үнэ.
+ * Үнэ өөрчлөгдсөн бол 2 хэсэг: (заалт − эхлэх − өмнөх залин) × хуучин үнэ + (дуусах − заалт − дараах залин) × шинэ үнэ.
+ */
+export function readingSales(r: ReadingInput): { liters: number; amount: number; oldLiters?: number; oldAmount?: number } {
+  const test = r.test ?? 0;
+  if (r.change) {
+    const before = Math.min(r.change.testBefore ?? 0, test);
+    const oldLiters = round3(r.change.reading - r.start - before);
+    const newLiters = round3(r.end - r.change.reading - (test - before));
+    const oldAmount = round2(oldLiters * r.change.oldPrice);
+    return { liters: round3(oldLiters + newLiters), amount: round2(oldAmount + newLiters * r.price), oldLiters, oldAmount };
+  }
+  const liters = round3(r.end - r.start - test);
   return { liters, amount: round2(liters * r.price) };
+}
+
+/** Үнэ өөрчлөгдсөн заалтыг шалгана: эхлэх ≤ заалт ≤ дуусах */
+export function validateSplit(start: number, end: number, reading: number): string | null {
+  if (reading < start) return `үнэ өөрчлөгдсөн заалт (${reading}) эхлэхээс (${start}) бага байна`;
+  if (reading > end) return `үнэ өөрчлөгдсөн заалт (${reading}) дуусах заалтаас (${end}) их байна`;
+  return null;
 }
 
 export type Payments = { cash: number; card: number; coupon: number; credit: number };

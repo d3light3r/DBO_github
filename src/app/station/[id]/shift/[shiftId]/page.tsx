@@ -15,6 +15,9 @@ type Reading = {
   amount: number | null;
   /** залин (0024-өөс хойш) */
   test_liters?: number | null;
+  /** ээлжийн дундуур үнэ өөрчлөгдсөн бол хуучин үнээр бодсон хэсэг (0026-аас хойш) */
+  old_price?: number | null;
+  old_liters?: number | null;
   nozzle: { name: string; tank: { name: string; fuel: { name: string } | null } | null } | null;
 };
 type PayLine = { pay_name: string; product: string | null; qty: number; amount: number; calc: string; kind: string };
@@ -87,7 +90,14 @@ export default async function ShiftDetail({
                 <td className="text-right tabular-nums">{r.end_reading ?? "—"}</td>
                 {hasTest && <td className="text-right tabular-nums text-sky-700">{Number(r.test_liters ?? 0) > 0 ? `−${fmtLiters(Number(r.test_liters))}` : ""}</td>}
                 <td className="text-right tabular-nums">{fmtLiters(r.liters)}</td>
-                <td className="text-right tabular-nums">{fmtMoney(r.price)}</td>
+                <td className="text-right tabular-nums">
+                  {fmtMoney(r.price)}
+                  {r.old_price != null && (
+                    <span className="block text-[11px] text-violet-700">
+                      {fmtLiters(Number(r.old_liters ?? 0))} × {fmtMoney(Number(r.old_price))} хуучин үнээр
+                    </span>
+                  )}
+                </td>
                 <td className="text-right tabular-nums">{fmtMoney(r.amount)}</td>
               </tr>
             ))}

@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { addReceipt, closeShift, openShift, saveCloseDraft, type CloseDraft, type StationState } from "./shift-actions";
-import { fmtLiters, fmtMoney, readingSales, round2, shiftTotals } from "@/lib/station-calc";
+import { fmtLiters, fmtMoney, readingSales, round2, shiftTotals, validateSplit, type PriceSplit } from "@/lib/station-calc";
 import { litersAtHeight, type CalPoint } from "@/lib/measure-calc";
 import { dailyTotals, payCell, payKey, type DailyProduct, type PayChannel } from "@/lib/daily-calc";
-import { autoPayInput, MOVE_META, type MoveSums } from "@/lib/fuel-moves";
+import { autoPayInput, emptySums, MOVE_META, type MoveSums } from "@/lib/fuel-moves";
 
 export type NozzleView = { id: string; name: string; fuelId: string; fuelName: string; price: number; tankId: string };
 export type TankView = {
@@ -316,8 +316,14 @@ export function CloseShiftForm({
   draftAt,
   staff = [],
   attendants = [],
-  moveSums = { test: {}, internal: {}, contract: {} },
+  moveSums = emptySums(),
+  priceChanges = {},
+  pendingPrice = [],
 }: {
+  /** Ээлжийн дундуур үнэ өөрчлөгдсөн хошуу: шинэ үнэ эхэлсэн заалт, хуучин үнэ */
+  priceChanges?: Record<string, PriceSplit>;
+  /** Үнэ өөрчлөгдсөн ч заалт бичээгүй хошуунууд («Үнэ өөрчлөлт» цэснээс бичнэ) */
+  pendingPrice?: string[];
   stationId: string;
   /** Залин (хошуугаар), дотоод хэрэгцээ, гэрээт (бүтээгдэхүүнээр) бүртгэлийн литр */
   moveSums?: MoveSums;
@@ -445,10 +451,22 @@ export function CloseShiftForm({
       const test = moveSums.test[n.id] ?? 0;
       const bad = end != null && end < start;
       const overTest = end != null && !bad && test > round2(end - start);
-      return { n, start, end, bad, overTest, test, sales: end != null && !bad && !overTest ? readingSales({ start, end, price: n.price, test }) : null };
+      const change = priceChanges[n.id] ?? null;
+      const badSplit = change && end != null && !bad ? validateSplit(start, end, change.reading) : null;
+      return {
+        n,
+        start,
+        end,
+        bad,
+        overTest,
+        test,
+        change,
+        badSplit,
+        sales: end != null && !bad && !overTest && !badSplit ? readingSales({ start, end, price: n.price, test, change }) : null,
+      };
     });
   const totals = shiftTotals(
-    rows.filter((r) => r.sales).map((r) => ({ start: r.start, end: r.end!, price: r.n.price, test: r.test })),
+    rows.filter((r) => r.sales).map((r) => ({ start: r.start, end: r.end!, price: r.n.price, test: r.test, change: r.change })),
     { cash: 0, card: 0, coupon: 0, credit: 0 },
   );
   const allEntered = rows.every((r) => r.sales);
@@ -457,7 +475,8 @@ export function CloseShiftForm({
   for (const r of rows) {
     const cur = prodMap.get(r.n.fuelId);
     const l = r.sales ? r.sales.liters : 0;
-    prodMap.set(r.n.fuelId, { id: r.n.fuelId, name: r.n.fuelName, price: r.n.price, soldL: (cur?.soldL ?? 0) + l });
+    const a = r.sales ? r.sales.amount : 0;
+    prodMap.set(r.n.fuelId, { id: r.n.fuelId, name: r.n.fuelName, price: r.n.price, soldL: (cur?.soldL ?? 0) + l, sales: round2((cur?.sales ?? 0) + a) });
   }
   const products = [...prodMap.values()];
   // Гэрээт / Дотоод хэрэгцээ: бүртгэлээс автоматаар (гараар бичихгүй)
@@ -490,11 +509,17 @@ export function CloseShiftForm({
 
       <div className="space-y-1">
         <p className="text-sm font-medium">1. Тоолуурын дуусах заалт</p>
+        {pendingPrice.length > 0 && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            ⚠️ Ээлжийн дундуур үнэ өөрчлөгдсөн. Ээлж хаахаас өмнө{" "}
+            <Link href={`/station/${stationId}/price`} className="font-medium underline">«Үнэ өөрчлөлт»</Link> цэснээс шинэ үнэ эхэлсэн заалтыг бичнэ үү: {pendingPrice.join(", ")}
+          </p>
+        )}
         {byTank(rows, tanks).map((g) => (
           <div key={g.tankId} className="space-y-0.5">
             <TankHeader title={g.title} fuel={`${g.fuel} · ${fmtMoney(g.rows[0].n.price)}/л`} />
             <NozzleHead start="Эхлэх" end="Дуусах заалт" />
-            {g.rows.map(({ n, start, bad, overTest, test, sales }) => (
+            {g.rows.map(({ n, start, bad, overTest, test, change, badSplit, sales }) => (
               <label key={n.id} className={NOZZLE_ROW}>
                 <span>
                   <b className="font-medium">{nozzleLabel(n.name)}</b>
@@ -511,6 +536,11 @@ export function CloseShiftForm({
                 <span className={`col-span-2 text-right text-xs tabular-nums sm:col-span-1 sm:text-left ${bad || overTest ? "text-brand" : "text-gray-500"}`}>
                   {bad ? "Эхлэхээс бага байна" : overTest ? `Залин (${fmtLiters(test)}) гүйлтээс их` : sales ? `${fmtLiters(sales.liters)} · ${fmtMoney(sales.amount)}` : ""}
                   {test > 0 && !bad && !overTest && <span className="block text-[11px] text-sky-700">🧪 залин −{fmtLiters(test)}</span>}
+                  {change && (
+                    <span className={`block text-[11px] ${badSplit ? "text-brand" : "text-violet-700"}`}>
+                      💲 {change.reading}-аас {fmtMoney(n.price)} (өмнө {fmtMoney(change.oldPrice)}){badSplit ? ` · ${badSplit}` : ""}
+                    </span>
+                  )}
                 </span>
               </label>
             ))}

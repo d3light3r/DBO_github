@@ -52,9 +52,9 @@ export async function loadCalibration(tankIds: string[]): Promise<Map<string, Ca
 
 /** Ээлжийн залин / дотоод хэрэгцээ / гэрээт бүртгэл. missing = 0024 migration ажиллаагүй */
 export async function loadShiftMoves(shiftId: string): Promise<{ rows: MoveRow[]; missing: boolean }> {
-  const { data, error } = await createAdminClient().from("station_fuel_moves").select("kind, nozzle_id, fuel_type_id, liters, meter_liters").eq("shift_id", shiftId);
+  const { data, error } = await createAdminClient().from("station_fuel_moves").select("kind, nozzle_id, fuel_type_id, liters, meter_liters, amount, created_at").eq("shift_id", shiftId);
   if (error) return { rows: [], missing: true };
-  return { rows: (data ?? []).map((r) => ({ kind: r.kind as MoveKind, nozzle_id: r.nozzle_id, fuel_type_id: r.fuel_type_id, liters: Number(r.liters), meter_liters: r.meter_liters != null ? Number(r.meter_liters) : null })), missing: false };
+  return { rows: (data ?? []).map((r) => ({ kind: r.kind as MoveKind, nozzle_id: r.nozzle_id, fuel_type_id: r.fuel_type_id, liters: Number(r.liters), meter_liters: r.meter_liters != null ? Number(r.meter_liters) : null, amount: r.amount != null ? Number(r.amount) : null, created_at: r.created_at as string })), missing: false };
 }
 
 /** Идэвхтэй бүх харилцагч (Supabase нэг удаад 1000 мөр буцаадаг тул хуудаслаж авна) */
@@ -67,4 +67,46 @@ export async function loadCustomers(org: string) {
     if (!data || data.length < 1000) break;
   }
   return all;
+}
+
+export type ShiftPriceChange = { id: string; nozzle_id: string; reading: number; old_price: number; new_price: number; created_at: string };
+export type ChangedFuel = { fuel_type_id: string; old_price: number | null; new_price: number; effective_at: string; history_id: string };
+
+/**
+ * Ээлжийн дундуур үнэ өөрчлөлт: ээлж нээснээс хойш үнэ нь өөрчлөгдсөн бүтээгдэхүүн (ШТС тохиргоо → Бүтээгдэхүүн ба үнэ),
+ * хошуу бүрт бичсэн үнэ өөрчлөгдсөн заалт. missing = 0026 migration ажиллаагүй
+ */
+export async function loadShiftPriceChanges(orgId: string, branchId: string, shift: { id: string; opened_at: string }) {
+  const db = createAdminClient();
+  const [ch, hist] = await Promise.all([
+    db.from("station_price_changes").select("id, nozzle_id, reading, old_price, new_price, created_at").eq("shift_id", shift.id),
+    db
+      .from("fuel_price_history")
+      .select("id, fuel_type_id, branch_id, old_price, new_price, effective_at")
+      .eq("organization_id", orgId)
+      .gt("effective_at", shift.opened_at)
+      .or(`branch_id.is.null,branch_id.eq.${branchId}`)
+      .order("effective_at"),
+  ]);
+  const changes = new Map<string, ShiftPriceChange>(
+    (ch.data ?? []).map((c) => [
+      c.nozzle_id as string,
+      { id: c.id, nozzle_id: c.nozzle_id, reading: Number(c.reading), old_price: Number(c.old_price), new_price: Number(c.new_price), created_at: c.created_at },
+    ]),
+  );
+  // Бүтээгдэхүүн бүрийн ээлжийн доторх анхны өөрчлөлтийн хуучин үнэ, сүүлийн шинэ үнэ
+  const fuels = new Map<string, ChangedFuel>();
+  for (const h of hist.data ?? []) {
+    const prev = fuels.get(h.fuel_type_id);
+    fuels.set(h.fuel_type_id, {
+      fuel_type_id: h.fuel_type_id,
+      old_price: prev ? prev.old_price : h.old_price != null ? Number(h.old_price) : null,
+      new_price: Number(h.new_price),
+      effective_at: h.effective_at,
+      history_id: h.id,
+    });
+  }
+  // Хуучин = шинэ болсон (буцааж зассан) бол өөрчлөлт гэж үзэхгүй
+  for (const [k, v] of fuels) if (v.old_price === v.new_price) fuels.delete(k);
+  return { changes, fuels, missing: !!ch.error };
 }
